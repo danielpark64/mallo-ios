@@ -4,6 +4,7 @@
 사용 예:
   python3 tools/store-demo-records.py --out /tmp/demo        # 8개 언어 전부
   python3 tools/store-demo-records.py --out /tmp/demo --lang en
+  python3 tools/store-demo-records.py --out /tmp/demo --repeat   # 반복 장 반복 일정 6건(9개 언어, 음력은 한국어만)
 
 결과: <out>/<lang>/records.json (+ 녹음 m4a 2개). 앱 설정 › 백업 › "폴더에서 가져오기"로 그 폴더를 고르면 들어간다.
 - 날짜는 한국어 시연 자료와 같다(2026-11-21 기준 3일 뒤 11/24 …, 위젯 장면용 12/22~1/7).
@@ -150,12 +151,60 @@ def build(lang, out):
     print("만듦:", d, len(recs), "건")
 
 
+# 반복 장(02_repeat, 2026-11-29): 반복 일정 6건. 음력은 한국어만(음력 3/21 = 2026-05-07, 음력 9/9 = 2026-10-19 양력).
+# 다른 언어는 같은 날짜를 양력 매년으로 쓴다. (id, 시작, 반복, 미리 알림)
+REPEAT_BASE = [
+    ("demo-r1", (2026, 5, 7, 9, 0), {"kind": "yearly", "lunar": True}, [1440]),   # 엄마 생신
+    ("demo-r2", (2026, 11, 25, 9, 0), {"kind": "monthly"}, None),                # 월급날
+    ("demo-r3", (2026, 11, 30, 7, 0), {"kind": "weekly"}, None),                 # 운동(월)
+    ("demo-r4", (2026, 6, 13, 10, 0), {"kind": "yearly"}, [1440]),               # 결혼기념일
+    ("demo-r5", (2026, 10, 19, 9, 0), {"kind": "yearly", "lunar": True}, [1440]), # 아빠 생신
+    ("demo-r6", (2026, 12, 1, 20, 0), {"kind": "weekly"}, None),                 # 분리수거(화)
+]
+REPEAT_TEXT = {
+    "ko": ["엄마 생신", "월급날", "운동", "결혼기념일", "아빠 생신", "분리수거"],
+    "en": ["Mom's birthday", "Payday", "Gym", "Wedding anniversary", "Dad's birthday", "Recycling day"],
+    "ja": ["母の誕生日", "給料日", "ジム", "結婚記念日", "父の誕生日", "資源ごみの日"],
+    "zh-Hans": ["妈妈生日", "发薪日", "健身", "结婚纪念日", "爸爸生日", "垃圾分类"],
+    "zh-Hant": ["媽媽生日", "發薪日", "健身", "結婚紀念日", "爸爸生日", "資源回收"],
+    "es": ["Cumpleaños de mamá", "Día de cobro", "Gimnasio", "Aniversario de boda", "Cumpleaños de papá", "Sacar el reciclaje"],
+    "fr": ["Anniversaire de maman", "Jour de paie", "Sport", "Anniversaire de mariage", "Anniversaire de papa", "Sortir le tri"],
+    "de": ["Mamas Geburtstag", "Zahltag", "Fitnessstudio", "Hochzeitstag", "Papas Geburtstag", "Gelbe Tonne raus"],
+    "pt": ["Aniversário da mãe", "Dia do pagamento", "Academia", "Aniversário de casamento", "Aniversário do pai", "Separar o reciclável"],
+}
+
+
+def build_repeat(lang, out):
+    """<out>/<lang>-repeat/records.json — 녹음 없는 반복 일정 6건만(기존 시연 일정과 id 가 겹치지 않는다)."""
+    d = os.path.join(out, lang + "-repeat")
+    os.makedirs(d, exist_ok=True)
+    created = ms(2026, 11, 20, 9, 0)
+    recs = []
+    for i, ((rid, when, rep, remind), text) in enumerate(zip(REPEAT_BASE, REPEAT_TEXT[lang])):
+        if lang != "ko" and rep.get("lunar"):
+            rep = {"kind": "yearly"}  # 음력은 한국어 장에서만
+        r = {"id": rid, "uri": "", "durationSec": 0, "transcript": text, "content": text,
+             "scheduleAt": ms(*when), "scheduleDisplay": "", "hasDate": True, "hasTime": True,
+             "alarmMode": "vibe", "createdAt": created + i * 1000, "repeat": rep}
+        if remind:
+            r["remindBefore"] = remind
+        recs.append(r)
+    with open(os.path.join(d, "records.json"), "w", encoding="utf-8") as f:
+        json.dump(recs, f, ensure_ascii=False)
+    print("만듦:", d, len(recs), "건")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--lang", default="")
     ap.add_argument("--silent", action="store_true", help="say 대신 소리 없는 녹음 파일(소리를 내지 않는 캡처용)")
+    ap.add_argument("--repeat", action="store_true", help="반복 장용 반복 일정 6건만(<out>/<lang>-repeat, --lang 없으면 9개 언어)")
     a = ap.parse_args()
+    if a.repeat:
+        for lang in ([a.lang] if a.lang else ["ko"] + LANGS):
+            build_repeat(lang, a.out)
+        return
     global SILENT
     SILENT = a.silent
     for lang in ([a.lang] if a.lang else LANGS):
