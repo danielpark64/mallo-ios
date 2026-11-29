@@ -9,7 +9,7 @@ import type { Lang } from './i18n/lang';
 import { translate } from './i18n';
 import { isMovedAway } from './outcome';
 import { holidayShortFor } from './calendarKit/holidays';
-import { lunarCellText } from './calendarKit/lunar';
+import { localizeLeap, lunarCellText, showsLunarFor } from './calendarKit/lunar';
 import { solarTermOf } from './calendarKit/solarTerms';
 import { addDays, formatDayHeaderFor, formatMonthLabelFor, formatTimeFor, startOfDay, weekdayLabelsFor } from './dateUtils';
 
@@ -82,10 +82,11 @@ export function shortShiftLabels(labels: string[]): string[] {
 }
 
 /** 위젯 달력 칸의 음력·절기 — 앱 달력 칸(MonthScroll)과 같은 규칙: 음력 초하루가 먼저, 다음 절기, 나머지는 음력 일 */
-export function lunarSubFor(d: Date): string {
-  const lun = lunarCellText(d);
+export function lunarSubFor(d: Date, lang: Lang = 'ko'): string {
+  const lun = localizeLeap(lunarCellText(d), lang);
   if (lun.includes('.')) return lun;
-  return solarTermOf(ymd(d)) ?? lun;
+  // 절기 이름은 한국어로만 있다 — 중국어 화면은 음력 날짜만
+  return (lang === 'ko' ? solarTermOf(ymd(d)) : undefined) ?? lun;
 }
 
 export function buildWidgetPayload(records: ScheduleRecord[], shifts: ShiftData | null, lang: Lang, now: Date = new Date(), opts: { lunar?: boolean } = {}): WidgetPayload {
@@ -146,10 +147,10 @@ export function buildWidgetPayload(records: ScheduleRecord[], shifts: ShiftData 
       };
     });
 
-  // 공휴일·음력은 한국어 화면에서만(앱 달력과 같은 규칙)
+  // 공휴일은 한국어 화면에서만, 음력은 한국어·중국어(앱 달력과 같은 규칙)
   const dayAt = (i: number) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + i);
   const hol: string[] = lang === 'ko' ? Array.from({ length: nDays }, (_, i) => holidayShortFor(dayAt(i), lang) ?? '') : [];
-  const lun: string[] = lang === 'ko' && opts.lunar ? Array.from({ length: nDays }, (_, i) => lunarSubFor(dayAt(i))) : [];
+  const lun: string[] = showsLunarFor(lang) && opts.lunar ? Array.from({ length: nDays }, (_, i) => lunarSubFor(dayAt(i), lang)) : []; // 음력은 한국어·중국어
 
   const short = shifts ? shortShiftLabels(shifts.labels) : [];
   return {

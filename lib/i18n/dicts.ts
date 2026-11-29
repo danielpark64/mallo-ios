@@ -12,7 +12,7 @@ import { SEND_DICTS as S } from './send';
 import { CLIP_DICTS as C } from './clip';
 import { MERGE_DICTS as M } from './merge';
 import { SOUND_DICTS as N } from './sound';
-import { REPEAT_DICTS as R } from './repeat'; // 반복 일정 — TODO 번역(3단계), 지금은 한국어 원문
+import { REPEAT_DICTS as R } from './repeat'; // 반복 일정(매년·매월·매주)
 
 export const DICTS: Partial<Record<Lang, Record<string, string>>> = {
   // 일정 보내기(send.ts)·붙여넣기(clip.ts)·일정 화면 합치기(merge.ts) 문구는 따로 두고 여기서 합친다

@@ -18,7 +18,7 @@ import { buildImportPreview, type ImportPreview } from '../lib/textImport';
 import { type Repeat, type RepeatKind } from '../lib/repeat';
 import { RepeatButtons, repeatFromKind } from './RepeatChoice';
 import { repeatLabel } from '../lib/repeat';
-import { weekdayLabels } from '../lib/dateUtils';
+import { repeatWeekdayNames } from '../lib/dateUtils';
 import { useVoiceRecorder } from '../lib/useVoiceRecorder';
 import { NO_FILE_NOTICE } from '../lib/voiceCapture';
 import { notifyAudioLost } from '../lib/audioLostNotice';
@@ -673,7 +673,7 @@ export function ScheduleEditor({
             {/* 글에서 잡은 반복 — 말로 넣은 것과 같게 '↻ 매월 25일'·'↻ 매년 음력 3월 21일 (양력 …)' */}
             {importPreview.date && importPreview.repeat ? (
               <Text style={styles.importRepeat} testID="import-repeat">
-                {`↻ ${repeatLabel({ scheduleAt: importPreview.date.getTime(), repeat: importPreview.repeat }, t, { withSolar: true, weekdays: weekdayLabels() })}`}
+                {`↻ ${repeatLabel({ scheduleAt: importPreview.date.getTime(), repeat: importPreview.repeat }, t, { withSolar: true, weekdays: repeatWeekdayNames() })}`}
               </Text>
             ) : null}
             {!importPreview.date && (

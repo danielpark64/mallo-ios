@@ -160,7 +160,7 @@ function occurrenceDays(base: Date, rep: Repeat, fromDay: Date, limit: number): 
     return out;
   }
   if (rep.kind === 'monthly') {
-    // 그 날짜. 짧은 달은 그 달의 마지막 날(31일 → 30일·2월 28/29일) — 교대알람에는 없는 규칙(교대알람은 짧은 달을 건너뜀)
+    // 그 날짜. 짧은 달은 그 달의 마지막 날(31일 → 30일·2월 28/29일) — 교대알람도 같은 규칙(69ede68 monthlyFiresOn)
     const bd = b0.getDate();
     const startK = Math.max(0, (from.getFullYear() - b0.getFullYear()) * 12 + from.getMonth() - b0.getMonth() - 1);
     for (let k = startK; out.length < limit && k < startK + 2400; k++) {
@@ -417,12 +417,17 @@ export function removeSkip(skips: string[] | undefined, day: string): string[] |
   return left.length ? left : undefined;
 }
 
-/** 건너뛰기 날짜 글: 올해면 "3월 5일", 아니면 "2027년 3월 5일" */
-export function skipDayLabel(d: Date, t: TFn, now: Date = new Date()): string {
+/**
+ * 반복 회차 날짜 글 — 한 규칙: 올해면 연도 없이 "3월 5일", 아니면 "2027년 3월 5일".
+ * 상세 화면 '다음:'·결과 카드 '다음:'·건너뛰기 버튼·건너뛴 뒤 안내 띠가 모두 이것을 쓴다(언어별 형식은 i18n의 '{m}월 {d}일'·'{y}년 {m}월 {d}일').
+ */
+export function occurrenceDayLabel(d: Date, t: TFn, now: Date = new Date()): string {
   return d.getFullYear() === now.getFullYear()
     ? t('{m}월 {d}일', { m: d.getMonth() + 1, d: d.getDate() })
     : t('{y}년 {m}월 {d}일', { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() });
 }
+/** 건너뛰기 날짜 글(occurrenceDayLabel과 같다 — 예전 이름) */
+export const skipDayLabel = occurrenceDayLabel;
 
 /** 건너뛴 뒤 안내 띠: "3월 5일 알람은 쉬어요. 다음은 2028년 3월 5일이에요"(올해면 "12월 6일") — 다음 회차가 없으면(범위 밖) 앞 문장만 */
 export function skipNotice(after: RepeatBase, skipped: Date, t: TFn, now: Date = new Date()): string {

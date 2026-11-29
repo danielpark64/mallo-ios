@@ -12,7 +12,8 @@ import { clampZoom, panZoom, pinchZoom, type Zoom } from '../lib/calendarKit/zoo
 import { cellMetrics, monthHeight, monthIndexAt, monthListIndex, monthWeeks, singleDayIndex, weekBars, weekHeight, weekSubH, type CalDensity, type CalEvent, type CellMetrics } from '../lib/calendarKit/monthLayout';
 import { getHolidayShort, ymdKey } from '../lib/calendarKit/holidays';
 import { getSolarTerm } from '../lib/calendarKit/solarTerms';
-import { lunarCellText } from '../lib/calendarKit/lunar';
+import { localizeLeap, lunarCellText } from '../lib/calendarKit/lunar';
+import type { Lang } from '../lib/i18n/lang';
 import { shiftOn, type ShiftData } from '../lib/shiftImport';
 
 const BEFORE = 24; // 오늘 기준 앞뒤로 그릴 달 수
@@ -52,7 +53,7 @@ export const MonthScroll = memo(function MonthScroll({
   events: CalEvent[];
   selected: Date | null;
   showLunar: boolean;
-  /** 음력 켜기·끄기(한국어 화면에서만 넘긴다) */
+  /** 음력 켜기·끄기(한국어·중국어 화면에서만 넘긴다) */
   onToggleLunar?: () => void;
   onPickDay: (d: Date) => void;
   onYearPress: (year: number) => void;
@@ -336,7 +337,7 @@ export const MonthScroll = memo(function MonthScroll({
 });
 
 const MonthBlock = memo(function MonthBlock({
-  y, m, events, singles, metrics, styles: s, C, todayKey, selKey, showLunar, onPickDay, title, onTitleTap, shifts,
+  y, m, events, singles, metrics, styles: s, C, todayKey, selKey, showLunar, onPickDay, title, onTitleTap, shifts, lang,
 }: {
   y: number; m: number; events: CalEvent[]; singles: Map<string, CalEvent[]>; metrics: Metrics;
   styles: ReturnType<typeof makeStyles>; C: Palette;
@@ -380,7 +381,7 @@ const MonthBlock = memo(function MonthBlock({
               const hol = getHolidayShort(d);
               const shift = shiftOn(shifts, d);
               // 음력 초하루("10.1")는 몇 월인지 알려 주는 칸이라 절기보다 먼저 — 나머지 날은 절기가 먼저
-              const lun = showLunar ? lunarCellText(d) : '';
+              const lun = showLunar ? localizeLeap(lunarCellText(d), lang as Lang) : ''; // 절기(getSolarTerm)는 한국어에서만 나온다
               const sub = showLunar ? (lun.includes('.') ? lun : (getSolarTerm(k) ?? lun)) : '';
               const items = singles.get(k) ?? [];
               const barTitles = bars.filter((b) => ci >= b.startCol && ci <= b.endCol).map((b) => b.title);

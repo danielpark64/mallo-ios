@@ -112,9 +112,10 @@ import { ReceiveSheet } from './components/ReceiveSheet';
 import { applySharedUpdate, canArmShared, parseReceiveUrl, receiveDecision, recordFromShared, type ReceiveParse, type SharedSchedule } from './lib/sendSchedule';
 import { openStore } from './lib/storeLink';
 import { bodyTapPlan } from './lib/notifTap';
-import { addSkip, calendarDayAfterSave, eventAtOfAlarm, isRepeating, removeSkip, skipDayLabel, skipNotice, skipTarget, needsRepeatTime, withNineAm, nextOccurrence, occurrencesBetween, occursOn, recordIdOfAlarm, withNextOccurrence, ymd, type RepeatKind } from './lib/repeat';
+import { addSkip, occurrenceDayLabel, calendarDayAfterSave, eventAtOfAlarm, isRepeating, removeSkip, skipDayLabel, skipNotice, skipTarget, needsRepeatTime, withNineAm, nextOccurrence, occurrencesBetween, occursOn, recordIdOfAlarm, withNextOccurrence, ymd, type RepeatKind } from './lib/repeat';
 import { RepeatList, SavedResultCard, repeatFromKind } from './components/RepeatChoice';
 import { ClockIcon, RepeatIcon } from './components/TabIcons';
+import { showsLunarFor } from './lib/calendarKit/lunar';
 import { useAppUpdatePrompt } from './lib/useAppUpdatePrompt';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { ScheduleEditor, type AppendResult, type EditorPrefill, type EditorResult, type ImportSeed } from './components/ScheduleEditor';
@@ -454,6 +455,11 @@ function AllSchedulesList({
 // ─── 메인 ─────────────────────────────────────────────────────────────────────
 // useSafeAreaInsets()는 SafeAreaProvider의 자손 컴포넌트에서만 호출 가능하므로,
 // Provider와 실제 컨텐츠를 분리한다.
+/** 위쪽 '다음 ·' 날짜: 올해면 요일까지, 올해가 아니면 연도 붙인 날짜(반복 일정 내년 회차가 올해로 보이지 않게) */
+function nextDayText(d: Date, t: Parameters<typeof occurrenceDayLabel>[1]): string {
+  return d.getFullYear() === new Date().getFullYear() ? formatDayHeader(d) : occurrenceDayLabel(d, t);
+}
+
 export default function App() {
   return (
     <LanguageProvider>
@@ -882,8 +888,10 @@ function AppInner() {
   // 홈 화면 위젯: 일정·근무표·언어가 바뀌면 바로 다시 쓴다(위 공유와 같은 불러온 뒤 조건). 설계: docs/WIDGET_PLAN.md
   // 주의: recordsLoadedRef는 바로 위 공유 effect가 정한다 — 이 effect는 반드시 그 뒤에 둘 것(옮기거나 지우면 빈 목록이 위젯에 써질 수 있다)
   // 앱이 앞으로 올 때도 한 번 — 날짜가 넘어가 석 달 창(이번 달부터)을 옮겨야 할 수 있다. 폴링은 없다(규칙 10)
-  // 음력은 한국어 화면에서만 켜진다(달력과 같은 규칙) — 위젯 달력 칸에 음력·절기를 넣을지
-  const widgetLunar = showLunar && lang === 'ko';
+  // 음력은 한국어·중국어 화면에서만 켜진다(달력과 같은 규칙, 기획 8번) — 위젯 달력 칸에 음력(한국어는 절기도)을 넣을지
+  const widgetLunar = showLunar && showsLunarFor(lang);
+  // 첫 화면 탭(달력·일정·반복): '달력'이 10글자인 언어(Calendrier·Calendário 등)는 글자를 한 칸 작게(375pt 폭에서 넘치지 않게)
+  const longTabLang = lang === 'es' || lang === 'fr' || lang === 'de' || lang === 'pt';
   const widgetSrcRef = useRef({ records, shifts, lang, widgetLunar });
   widgetSrcRef.current = { records, shifts, lang, widgetLunar };
   useEffect(() => {
@@ -1886,10 +1894,10 @@ function AppInner() {
           )}
           {nextSchedule?.scheduleAt ? (
             // 누르면 그 일정 카드로 바로 간다
-            <TouchableOpacity onPress={jumpToNext} activeOpacity={0.6} hitSlop={{ top: 6, bottom: 6 }} accessibilityRole="button" accessibilityLabel={`${t('다음 일정으로 가기')}: ${formatDayHeader(new Date(nextSchedule.scheduleAt))} ${formatTime(new Date(nextSchedule.scheduleAt))}`}>
+            <TouchableOpacity onPress={jumpToNext} activeOpacity={0.6} hitSlop={{ top: 6, bottom: 6 }} accessibilityRole="button" accessibilityLabel={`${t('다음 일정으로 가기')}: ${nextDayText(new Date(nextSchedule.scheduleAt), t)} ${formatTime(new Date(nextSchedule.scheduleAt))}`}>
               <Text style={styles.nextLabel} numberOfLines={bigText ? 2 : 1}>
                 {t('다음 ·')}{' '}
-                {formatDayHeader(new Date(nextSchedule.scheduleAt))}{' '}
+                {nextDayText(new Date(nextSchedule.scheduleAt), t)}{' '}
                 {formatTime(new Date(nextSchedule.scheduleAt))} ›
               </Text>
             </TouchableOpacity>
@@ -1898,7 +1906,7 @@ function AppInner() {
             // 자연 폭 측정용(보이지 않음)
             <Text style={[styles.nextLabel, styles.measure]} numberOfLines={1} onLayout={(e) => setNextW(Math.ceil(e.nativeEvent.layout.width))}>
               {t('다음 ·')}{' '}
-              {formatDayHeader(new Date(nextSchedule.scheduleAt))}{' '}
+              {nextDayText(new Date(nextSchedule.scheduleAt), t)}{' '}
               {formatTime(new Date(nextSchedule.scheduleAt))} ›
             </Text>
           ) : null}
@@ -1955,7 +1963,8 @@ function AppInner() {
               >
                 <View style={styles.segTabInner}>
                   <Icon size={15} color={on ? C.accent : C.textSub} />
-                  <Text style={[styles.segTabText, on && styles.segTabTextActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                  {/* 스페인어·프랑스어·독일어·포르투갈어는 '달력'이 10글자(Calendrier 등) — 한 칸 작게 시작하고 더 줄어들 수 있게 */}
+                  <Text style={[styles.segTabText, on && styles.segTabTextActive, longTabLang && styles.segTabTextLong]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={longTabLang ? 0.6 : 0.75}>
                     {t(label)}
                   </Text>
                 </View>
@@ -1980,8 +1989,8 @@ function AppInner() {
           <MonthScroll
             events={calEvents}
             selected={daySheet}
-            showLunar={showLunar && lang === 'ko'}
-            onToggleLunar={lang === 'ko' ? toggleLunar : undefined}
+            showLunar={showLunar && showsLunarFor(lang)}
+            onToggleLunar={showsLunarFor(lang) ? toggleLunar : undefined}
             onPickDay={setDaySheet}
             onYearPress={(y) => { setYearShown(y); setCalMode('year'); }}
             jumpTo={monthJump}
@@ -2225,6 +2234,7 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   segTabInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 4, maxWidth: '100%' },
   segTabText: { color: C.textSub, fontSize: 14, fontWeight: '600', flexShrink: 1 }, // 줄어들 수 있어야 numberOfLines·adjustsFontSizeToFit가 듣는다(좁은 폰·긴 언어)
   segTabTextActive: { color: C.text },
+  segTabTextLong: { fontSize: 13 },
 
   // 달력 탭
   dayHeader: {

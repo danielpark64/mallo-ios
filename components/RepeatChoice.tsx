@@ -6,8 +6,8 @@ import { FlatList, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text } from './AppText';
 import { useTheme, type Palette } from '../lib/theme';
 import { useT } from '../lib/i18n';
-import { REPEAT_KIND_LABEL, REPEAT_KINDS, nextShownOccurrence, repeatFromKind, repeatLabel, type RepeatKind } from '../lib/repeat';
-import { formatTime, weekdayLabels } from '../lib/dateUtils';
+import { REPEAT_KIND_LABEL, REPEAT_KINDS, nextShownOccurrence, occurrenceDayLabel, repeatFromKind, repeatLabel, type RepeatKind } from '../lib/repeat';
+import { formatTime, repeatWeekdayNames } from '../lib/dateUtils';
 import { RepeatIcon } from './TabIcons';
 import type { ScheduleRecord } from '../lib/storage';
 
@@ -51,7 +51,7 @@ export function RepeatButtons({ value, onChange, offText, testID }: {
 /** 반복 일정 한 줄 설명 "↻ 매월 25일 · 오전 10:00" — 시간 미정이면 시각 없이. withSolar: 음력이면 양력 날짜를 붙임 */
 export function repeatLine(r: Pick<ScheduleRecord, 'scheduleAt' | 'repeat' | 'hasTime'>, t: (k: string, p?: Record<string, string | number>) => string, withSolar = false): string {
   if (!r.repeat || r.scheduleAt == null) return '';
-  const main = repeatLabel(r, t, { withSolar, weekdays: weekdayLabels() });
+  const main = repeatLabel(r, t, { withSolar, weekdays: repeatWeekdayNames() });
   return r.hasTime ? `${main} · ${formatTime(new Date(r.scheduleAt))}` : main;
 }
 
@@ -96,9 +96,13 @@ export function RepeatList({ records, onPress, nowTick }: { records: ScheduleRec
             {/* 시간이 없으면 알람이 울리지 않는다 — 흐리게 알린다(누르면 일정 화면에서 시간을 넣을 수 있다) */}
             {!r.hasTime ? <Text style={s.rowNoTime} numberOfLines={1} testID={`repeat-notime-${r.id}`}>{t('⏰ 알람 시간 없음')}</Text> : null}
           </View>
-          <Text style={s.rowNext} numberOfLines={1}>
-            {next ? t('다음 {m}/{d}', { m: next.getMonth() + 1, d: next.getDate() }) : ''}
-          </Text>
+          {/* 좁은 칸 — "다음 3/5", 올해가 아니면 아래 작은 줄에 연도(긴 날짜 글은 잘린다) */}
+          {next ? (
+            <View style={s.rowNextBox}>
+              <Text style={s.rowNext} numberOfLines={1}>{t('다음 {m}/{d}', { m: next.getMonth() + 1, d: next.getDate() })}</Text>
+              {next.getFullYear() !== new Date().getFullYear() ? <Text style={s.rowNextYear} numberOfLines={1}>{String(next.getFullYear())}</Text> : null}
+            </View>
+          ) : null}
         </TouchableOpacity>
       )}
     />
@@ -138,8 +142,8 @@ export function SavedResultCard({ record, asked, onPick, onClose, askTime, onNin
       </View>
       {record.repeat ? (
         <Text style={s.cardRepeat} numberOfLines={2} testID="saved-card-repeat">
-          {`↻ ${repeatLabel(record, t, { withSolar: true, weekdays: weekdayLabels() })}`}
-          {next && !record.repeat.lunar ? `  ·  ${t('다음: {date}', { date: t('{y}년 {m}월 {d}일', { y: next.getFullYear(), m: next.getMonth() + 1, d: next.getDate() }) })}` : ''}
+          {`↻ ${repeatLabel(record, t, { withSolar: true, weekdays: repeatWeekdayNames() })}`}
+          {next && !record.repeat.lunar ? `  ·  ${t('다음: {date}', { date: occurrenceDayLabel(next, t) })}` : ''}
         </Text>
       ) : null}
       {record.repeat && askTime ? (
@@ -184,7 +188,9 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   rowName: { color: C.text, fontSize: 16, fontWeight: '700' },
   rowSub: { color: C.textSub, fontSize: 13, marginTop: 2 },
   rowNoTime: { color: C.textDim, fontSize: 12, marginTop: 2 },
-  rowNext: { color: C.textSub, fontSize: 12, flexShrink: 0, maxWidth: 90 },
+  rowNextBox: { flexShrink: 0, maxWidth: 90, alignItems: 'flex-end' },
+  rowNext: { color: C.textSub, fontSize: 12 },
+  rowNextYear: { color: C.textDim, fontSize: 11, marginTop: 1 },
 
   empty: { flex: 1, alignItems: 'center', paddingTop: 80, paddingHorizontal: 24 },
   emptyTitle: { color: C.textSub, fontSize: 17, fontWeight: '600', marginBottom: 8, textAlign: 'center' },

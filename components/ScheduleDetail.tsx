@@ -17,7 +17,7 @@ import { normalizeRemind, remindLabel } from '../lib/reminders';
 import { MODE_EMOJI, MODE_LABEL, type AlarmMode } from './ScheduleFields';
 import { AlarmSheet, AttachSheet, ContentSheet, DateSheet, ExportSheet, OutcomeSheet, PostponeHelp, keepWhenResult, type SheetSave } from './DetailSheets';
 import { RepeatButtons, repeatFromKind, repeatLine } from './RepeatChoice';
-import { isRepeating, nextOccurrence, nextShownOccurrence, withNextOccurrence, type RepeatKind } from '../lib/repeat';
+import { isRepeating, nextOccurrence, nextShownOccurrence, occurrenceDayLabel, withNextOccurrence, type RepeatKind } from '../lib/repeat';
 import { formatDayHeader, formatTime, isPastItem } from '../lib/dateUtils';
 import { OUTCOME_BUTTON, isMovedAway, nextWhen, outcomeTag } from '../lib/outcome';
 import { copyRecords } from '../lib/exportUtils';
@@ -700,11 +700,12 @@ export function ScheduleDetail({
             <Text style={s.when}>{when}{editable ? <Text style={s.whenChevron}>{'  ›'}</Text> : null}</Text>
           </TouchableOpacity>
 
+          {/* 올해면 요일까지(예전 그대로), 올해가 아니면 연도 붙인 날짜 */}
           {/* 반복 일정: "↻ 매년 음력 2월 6일 (양력 3월 13일) · 오전 9:00" + 다음 회차 */}
           {repeating ? (
             <Text style={s.repeatLine} testID="detail-repeat-line">
               {`↻ ${repeatLine(record, t, true)}`}
-              {nextOcc ? `\n${t('다음: {date}', { date: `${formatDayHeader(nextOcc)}${record.hasTime ? ' ' + formatTime(nextOcc) : ''}` })}` : ''}
+              {nextOcc ? `\n${t('다음: {date}', { date: `${nextOcc.getFullYear() === new Date().getFullYear() ? formatDayHeader(nextOcc) : occurrenceDayLabel(nextOcc, t)}${record.hasTime ? ' ' + formatTime(nextOcc) : ''}` })}` : ''}
             </Text>
           ) : null}
 

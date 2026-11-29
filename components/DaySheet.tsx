@@ -12,7 +12,7 @@ import { formatDayHeader, relativeDayLabel, schedulesOn } from '../lib/dateUtils
 import { isRepeating, repeatCopiesOn } from '../lib/repeat';
 import { getHoliday, ymdKey } from '../lib/calendarKit/holidays';
 import { getSolarTerm } from '../lib/calendarKit/solarTerms';
-import { lunarShortText } from '../lib/calendarKit/lunar';
+import { localizeLeap, lunarShortText, showsLunarFor } from '../lib/calendarKit/lunar';
 import { getLang } from '../lib/i18n/lang';
 import type { ScheduleRecord } from '../lib/storage';
 import { shiftOn, type ShiftData } from '../lib/shiftImport';
@@ -51,7 +51,7 @@ export function DaySheet({
   if (!day) return null;
   const rel = relativeDayLabel(day);
   const hol = getHoliday(day);
-  const lunar = getLang() === 'ko' ? lunarShortText(day) : '';
+  const lunar = showsLunarFor(getLang()) ? localizeLeap(lunarShortText(day), getLang()) : ''; // 한국어·중국어에서만
   // 절기·삼복(한국어 화면에서만) — 달력 칸은 음력을 켰을 때만 보이니 날짜 시트에서는 늘 보여 준다
   const term = getSolarTerm(ymdKey(day));
   const shift = shiftOn(shifts, day);
