@@ -45,4 +45,6 @@ test('되돌린 값이 지난 일정·날짜 미정·시간 미정·미룸이면
   expect(alarmTimeOf({ ...rec, needsDate: true }, NOW)).toBeNull();
   expect(alarmTimeOf({ ...rec, hasTime: false }, NOW)).toBeNull();
   expect(alarmTimeOf({ ...rec, outcome: { kind: 'moved', nextId: 'n', nextAt: NOW + 3 * DAY } }, NOW)).toBeNull();
+  // 반복 일정은 기준 id로 걸지 않는다(회차 알람은 재동기화가 건다 — 두 벌로 울리지 않게)
+  expect(alarmTimeOf({ ...rec, repeat: { kind: 'monthly' } }, NOW)).toBeNull();
 });

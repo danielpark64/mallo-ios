@@ -9,6 +9,7 @@ import { ScheduleCard } from './ScheduleCard';
 import { useTheme, type Palette } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { formatDayHeader, relativeDayLabel, schedulesOn } from '../lib/dateUtils';
+import { isRepeating, repeatCopiesOn } from '../lib/repeat';
 import { getHoliday, ymdKey } from '../lib/calendarKit/holidays';
 import { getSolarTerm } from '../lib/calendarKit/solarTerms';
 import { lunarShortText } from '../lib/calendarKit/lunar';
@@ -42,7 +43,11 @@ export function DaySheet({
   const { t } = useT();
   const s = useMemo(() => makeStyles(C), [C]);
   const insets = useSafeAreaInsets();
-  const items = useMemo(() => (day ? schedulesOn(records, day) : []), [records, day]);
+  // 반복 일정은 그날 회차가 있을 때만 그날 사본(id 그대로)으로 보인다 — 기준 날짜에 한 번만 보이지 않게
+  const items = useMemo(() => (day
+    ? [...schedulesOn(records.filter((r) => !isRepeating(r)), day), ...repeatCopiesOn(records, day)]
+        .sort((a, b) => (a.scheduleAt ?? 0) - (b.scheduleAt ?? 0))
+    : []), [records, day]);
   if (!day) return null;
   const rel = relativeDayLabel(day);
   const hol = getHoliday(day);

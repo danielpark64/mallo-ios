@@ -33,7 +33,7 @@ import {
   collapsePast, PAST_PAGE,
 } from './lib/dateUtils';
 import { loadPrefs, savePrefs } from './lib/prefs';
-import { baseRecordId, normalizeRemind, parsePreRecordId } from './lib/reminders';
+import { normalizeRemind, parsePreRecordId } from './lib/reminders';
 import { ringCardLabels } from './lib/ringCard';
 import { addNativeOpenRecordListener, canDrawOverlays, canUseFullScreenIntent, consumeNativeOpenRecordId, nativeRingingRecordId, openFullScreenIntentSettings, refreshNativeRingFront, requestOverlayPermission, setNativeAlarmLabels, showNativeRingScreen } from './lib/nativeAlarm';
 import { nextAlarmScreenNeed, shouldAskAfterSave, shouldAskAlarmScreen, type AlarmScreenEnv, type AlarmScreenNeed } from './lib/alarmScreenAsk';
@@ -76,12 +76,13 @@ import {
   requestNotificationPermission,
   resyncAlarms,
   resyncAlarmsIfAlarmKitChanged,
+  resyncAlarmsIfRepeatDue,
   scheduleAlarm,
 } from './lib/notifications';
 import { SharedPlayerProvider, useSharedPlayer } from './lib/sharedPlayer';
 import { notifyAudioLost } from './lib/audioLostNotice';
 import { healEmptyRecordingsOnce } from './lib/healRecordings';
-import { rearmAlarms, rearmToRecord } from './lib/rearm';
+import { alarmTimeOf, rearmAlarms, rearmToRecord } from './lib/rearm';
 import { removeVoiceAlarm, setVoiceAlarmDefault, voiceAlarmOn, voiceAlarmToStore, voiceUriOf } from './lib/voiceAlarm';
 import { setDefaultAlarmSound, type SoundId } from './lib/alarmSounds';
 import { ThemeProvider, useFontScale, useResolvedTheme, useTheme, type Palette } from './lib/theme';
@@ -105,12 +106,15 @@ import { publishOwnShare, pushOwnShare, readSiblingShifts, siblingShareAvailable
 import { launchedFromHistory, parseWidgetUrl, publishWidget, type WidgetLink } from './lib/widget';
 import { releaseUnused } from './lib/attachments';
 import { consumeRecentShiftRequest, isNewerThan, loadShifts, markShiftRequest, parseShiftImportUrl, saveShifts, SHIFT_REQUEST_URL, type ShiftData } from './lib/shiftImport';
-import { ScheduleDetail, type DetailOpenSheet } from './components/ScheduleDetail';
+import { ScheduleDetail, UNDO_MS, type DetailOpenSheet } from './components/ScheduleDetail';
 import { SendSheet } from './components/SendSheet';
 import { ReceiveSheet } from './components/ReceiveSheet';
 import { applySharedUpdate, canArmShared, parseReceiveUrl, receiveDecision, recordFromShared, type ReceiveParse, type SharedSchedule } from './lib/sendSchedule';
 import { openStore } from './lib/storeLink';
 import { bodyTapPlan } from './lib/notifTap';
+import { addSkip, calendarDayAfterSave, eventAtOfAlarm, isRepeating, removeSkip, skipDayLabel, skipNotice, skipTarget, needsRepeatTime, withNineAm, nextOccurrence, occurrencesBetween, occursOn, recordIdOfAlarm, withNextOccurrence, ymd, type RepeatKind } from './lib/repeat';
+import { RepeatList, SavedResultCard, repeatFromKind } from './components/RepeatChoice';
+import { ClockIcon, RepeatIcon } from './components/TabIcons';
 import { useAppUpdatePrompt } from './lib/useAppUpdatePrompt';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { ScheduleEditor, type AppendResult, type EditorPrefill, type EditorResult, type ImportSeed } from './components/ScheduleEditor';
@@ -129,8 +133,11 @@ function AllSchedulesList({
   compact,
   onAddOnDate,
   jump,
+  allRecords,
 }: {
   records: ScheduleRecord[];
+  /** 작은 달력 점용 원본 일정(반복 회차를 기준 날짜에서 펼친다). records는 반복이 다음 회차 사본이라 쓰면 안 된다 */
+  allRecords: ScheduleRecord[];
   onPress: (r: ScheduleRecord) => void;
   onAppend: (r: ScheduleRecord) => void;
   onFixDate: (r: ScheduleRecord) => void;
@@ -185,7 +192,16 @@ function AllSchedulesList({
   // 닫히는 동안에도 마지막 날짜를 유지해야 선택 동그라미가 오늘로 튀지 않는다
   const [miniOpen, setMiniOpen] = useState(false);
   const [miniDate, setMiniDate] = useState<Date>(() => new Date());
-  const marked = useMemo(() => daysWithSchedules(records), [records]);
+  // 날짜 고르기(상세 날짜 팝업·편집기)의 일정 표시 — 반복 일정은 앞 12달 ~ 뒤 24달 회차까지(dayKey 형식)
+  const marked = useMemo(() => {
+    // 반복 회차는 원본(allRecords)에서 펼친다 — 다음 회차 사본(records)을 기준으로 하면 매월 31일이 30일로, 매년 2/29가 28일로 굳고 지난 회차가 빠진다
+    const set = daysWithSchedules(allRecords.filter((r) => !isRepeating(r)));
+    const now = new Date();
+    const from = new Date(now.getFullYear(), now.getMonth() - 12, 1).getTime();
+    const to = new Date(now.getFullYear(), now.getMonth() + 25, 1).getTime();
+    for (const r of allRecords) if (isRepeating(r)) for (const at of occurrencesBetween(r, from, to)) set.add(dayKey(at));
+    return set;
+  }, [allRecords]);
   const pendingIdxRef = useRef<number | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   useEffect(() => {
@@ -511,7 +527,7 @@ function AppInner() {
   const [editing, setEditing] = useState<ScheduleRecord | null>(null);
   const [appendMode, setAppendMode] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'calendar' | 'all'>('calendar');
+  const [activeTab, setActiveTab] = useState<'calendar' | 'all' | 'repeat'>('calendar');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // 알림 응답 핸들러가 최신 records를 참조할 수 있도록 ref 유지
@@ -665,7 +681,10 @@ function AppInner() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => {
       if (st !== 'active') return;
-      resyncAlarmsIfAlarmKitChanged(recordsRef.current).catch(() => {});
+      // 반복 일정: 회차가 지났으면 다음 회차를 채운다(AlarmKit 권한이 바뀌어 이미 다시 걸었으면 생략). 울리는 중(Android)엔 건드리지 않는다
+      resyncAlarmsIfAlarmKitChanged(recordsRef.current)
+        .then((done) => { if (!done && !nativeRingingRecordId()) return resyncAlarmsIfRepeatDue(recordsRef.current); })
+        .catch(() => {});
       refreshNativeRingFront();
     });
     return () => sub.remove();
@@ -676,7 +695,7 @@ function AppInner() {
 
   // 알람·미리 알림을 눌러 앱을 열면 달력 대신 그 일정의 상세 화면을 연다(지워진 일정이면 아무것도 안 함)
   const openRecordFromAlarm = (id: string) => {
-    const target = baseRecordId(id);
+    const target = recordIdOfAlarm(id); // 미리 알림("id#pre30")·반복 회차("id@20270305")면 원래 일정
     if (!recordsRef.current.some((r) => r.id === target)) return;
     const w = openWindowsRef.current;
     // 쓰거나 녹음하던 중이면 그 화면을 지키고 열지 않는다(알람은 이미 꺼졌다)
@@ -719,14 +738,14 @@ function AppInner() {
         // 미리 알림(한 번짜리): 끄기/닫기는 할 일 없음, 5분 뒤 다시는 같은 문구로 한 번만
         await cancelAlarmByRecordId(recordId).catch(() => {});
         if (response.actionIdentifier === 'snooze') {
-          const rec = recordsRef.current.find((r) => r.id === pre.recordId);
+          const rec = recordsRef.current.find((r) => r.id === recordIdOfAlarm(pre.recordId)); // 반복 회차면 원래 일정
           // 알림 센터에 남은 알림이라도 미룬 일정·결과(못 했어요·덜 했어요)를 표시한 일정은 다시 울리지 않는다(1.2.4 버그 30)
           if (rec && (isMovedAway(rec) || silencedByOutcome(rec))) return;
           const body = response.notification.request.content.body || rec?.content || t('미리 알림');
           await scheduleAlarm(recordId, body, new Date(Date.now() + 5 * 60 * 1000), rec?.alarmMode ?? 'both', {
             single: true, voiceUri: voiceUriOf(rec), alarmSound: rec?.alarmSound,
             // Android 울림 카드: "다시 알림" 띠 + 원래 일정 시각(1.2.3)
-            snoozeOf: { eventAt: rec?.scheduleAt ? new Date(rec.scheduleAt) : null, leadMin: pre.minutes },
+            snoozeOf: { eventAt: eventAtOfAlarm(pre.recordId, rec), leadMin: pre.minutes },
           });
         }
         return;
@@ -734,14 +753,14 @@ function AppInner() {
       if (response.actionIdentifier === 'snooze') {
         // 스누즈: 남은 슬롯 취소 후 5분 뒤로 다시 예약
         await cancelAlarmByRecordId(recordId).catch(() => {});
-        const rec = recordsRef.current.find((r) => r.id === recordId);
+        const rec = recordsRef.current.find((r) => r.id === recordIdOfAlarm(recordId)); // 반복 회차("id@날짜")면 원래 일정
         // 미룬 일정은 새 일정 쪽에서만 울린다. 결과를 표시한 일정도 다시 걸지 않는다(1.2.4 버그 30)
         if (rec && (isMovedAway(rec) || silencedByOutcome(rec))) return;
         const body = rec?.content || rec?.transcript || response.notification.request.content.body || t('알람');
         await scheduleAlarm(recordId, body, new Date(Date.now() + 5 * 60 * 1000), rec?.alarmMode ?? 'both', {
           voiceUri: voiceUriOf(rec), alarmSound: rec?.alarmSound,
           // Android 울림 카드: "다시 알림" 띠 + 원래 일정 시각(1.2.3)
-          snoozeOf: { eventAt: rec?.scheduleAt ? new Date(rec.scheduleAt) : null, leadMin: 0 },
+          snoozeOf: { eventAt: eventAtOfAlarm(recordId, rec), leadMin: 0 },
         });
       } else {
         // 알람 끄기 버튼 / 알림 탭 / 스와이프 닫기 → 남은 재알림(+1/+2분) 취소
@@ -802,9 +821,13 @@ function AppInner() {
   };
 
 
+  // 반복 일정은 가까운 다음 회차 한 줄로(목록·헤더·작은 달력 공용, lib/repeat.ts withNextOccurrence)
+  const listRecords = useMemo(() => withNextOccurrence(records), [records, dayKey(currentTime)]); // eslint-disable-line react-hooks/exhaustive-deps
   const nextSchedule = useMemo(() => {
     const now = Date.now();
+    // 반복 일정은 지금 이후 다음 회차(오늘 회차가 이미 지났으면 다음 회차)
     return records
+      .map((r) => (isRepeating(r) ? { ...r, scheduleAt: nextOccurrence(r, now)?.getTime() ?? null } : r))
       .filter((r) => !r.needsDate && r.hasTime && r.scheduleAt != null && r.scheduleAt >= now && !isMovedAway(r))
       .sort((a, b) => (a.scheduleAt ?? 0) - (b.scheduleAt ?? 0))[0] ?? null;
   }, [records, currentTime]);
@@ -964,9 +987,23 @@ function AppInner() {
   }, [selectedDate]);
   // 다른 탭에 다녀오면 오늘 달부터(예전에 고른 달로 다시 튀지 않게)
   useEffect(() => { if (activeTab !== 'calendar') setMonthJump(null); }, [activeTab]);
-  const calEvents = useMemo<CalEvent[]>(() => records
-    .filter((r) => r.scheduleAt != null)
-    .map((r) => {
+  const calEvents = useMemo<CalEvent[]>(() => {
+    // 반복 일정은 달력이 그리는 범위(앞 24달 ~ 뒤 36달) 안의 회차마다 한 칸 — 이름 앞에 ↻
+    const now = new Date();
+    const from = new Date(now.getFullYear(), now.getMonth() - 25, 1).getTime();
+    const to = new Date(now.getFullYear(), now.getMonth() + 38, 1).getTime();
+    const reps: CalEvent[] = [];
+    for (const r of records) {
+      if (!isRepeating(r)) continue;
+      const title = `↻ ${(r.content || r.transcript || '').split('\n')[0]}`;
+      for (const at of occurrencesBetween(r, from, to)) {
+        const start = new Date(at.getFullYear(), at.getMonth(), at.getDate());
+        reps.push({ id: `${r.id}@${ymd(at)}`, title, start, end: start, time: r.hasTime ? at.getHours() * 60 + at.getMinutes() : undefined });
+      }
+    }
+    return records
+    .filter((r) => r.scheduleAt != null && !isRepeating(r))
+    .map((r): CalEvent => {
       const at = new Date(r.scheduleAt!);
       const start = new Date(at.getFullYear(), at.getMonth(), at.getDate());
       const end = r.endAt != null ? startOfDay(new Date(r.endAt)) : start;
@@ -974,7 +1011,8 @@ function AppInner() {
         id: r.id, title: (r.content || r.transcript || '').split('\n')[0], start, end,
         time: r.hasTime && !r.needsDate ? at.getHours() * 60 + at.getMinutes() : undefined,
       };
-    }), [records]);
+    }).concat(reps);
+  }, [records]);
   const busyDays = useMemo(() => {
     const set = new Set<string>();
     for (const e of calEvents) for (let d = e.start; d.getTime() <= e.end.getTime() && set.size < 20000; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) set.add(ymdKey(d));
@@ -998,7 +1036,88 @@ function AppInner() {
 
   // ── 녹음 ─────────────────────────────────────────────────────────────────────
   const recordStartedAtRef = useRef<Date>(new Date());
+  /**
+   * 방금 바꾼 일정을 최신 목록(recordsRef)에 덮어 전체 재동기화 — 클로저의 옛 records로 돌면
+   * 그사이 받은·만든 일정의 알람까지 지운다. removedId: 지운 일정
+   */
+  const resyncWithLatest = (changed: ScheduleRecord[], removedId?: string) => {
+    const ids = new Set(changed.map((r) => r.id));
+    const latest = [...changed, ...recordsRef.current.filter((r) => !ids.has(r.id) && r.id !== removedId)];
+    return resyncAlarms(latest).catch(() => {});
+  };
+
+  // 말로 저장한 뒤 목록 위의 결과 카드('반복할까요?'). asked: 아직 반복을 묻는 중
+  const [savedCard, setSavedCard] = useState<{ id: string; asked: boolean; timeClosed?: boolean } | null>(null);
+  const savedCardRecord = savedCard ? records.find((r) => r.id === savedCard.id) ?? null : null;
+  /**
+   * 반복을 바꾼다(결과 카드). 알람은 lib/notifications.ts 진입점만: 기준 일정 id의 한 번짜리 알람을 끄고(cancelAlarmGroup),
+   * 반복이면 회차 알람은 재동기화가 건다. [아니요/안 함]이면 한 번짜리로 다시 걸고 재동기화가 남은 회차 알람을 세 경로 모두에서 지운다.
+   */
+  const applyRepeat = async (id: string, kind: RepeatKind | null) => {
+    const cur = recordsRef.current.find((r) => r.id === id);
+    if (!cur) return;
+    const repeat = repeatFromKind(kind, cur.repeat);
+    if (!repeat && !cur.repeat) return;
+    // [아니요/안 함]으로 반복을 풀면 가까운 다음 회차를 한 번짜리 날짜로(상세 pickRepeat와 같게 — 지난 첫 회차로 돌아가지 않게)
+    const nextOcc = !repeat && isRepeating(cur) ? nextOccurrence(cur, startOfDay(new Date()).getTime()) : null;
+    const once: ScheduleRecord = nextOcc
+      ? { ...cur, repeat: undefined, scheduleAt: nextOcc.getTime(), scheduleDisplay: formatDisplay(nextOcc, true, cur.hasTime) }
+      : { ...cur, repeat: undefined };
+    const notifIds = await rearmAlarms(cur.id, cur.notifIds, {
+      content: cur.content || cur.transcript, at: repeat ? null : alarmTimeOf(once), alarmMode: cur.alarmMode,
+      remindBefore: cur.remindBefore, exactAlarm: cur.exactAlarm, voiceUri: voiceUriOf(cur), alarmSound: cur.alarmSound,
+    });
+    // 반복을 켜면 결과 표시(outcome)를 지운다 — 남기면 모든 회차가 그 표시를 물려받는다
+    const next = recordsRef.current.map((r) => (r.id !== id ? r
+      : repeat ? { ...r, repeat, outcome: undefined, notifIds }
+      : { ...r, repeat: undefined, repeatSkips: undefined, scheduleAt: once.scheduleAt, scheduleDisplay: once.scheduleDisplay, notifIds }));
+    commit(next);
+    recordsRef.current = next;
+    await resyncAlarms(next).catch(() => {});
+  };
+  /** 결과 카드 [네]: 시간이 없는 반복 일정에 오전 9:00을 넣는다 — 표시 문구를 다시 만들고 알람은 재동기화가 회차마다 건다 */
+  const setNineAm = async (id: string) => {
+    const cur = recordsRef.current.find((r) => r.id === id);
+    if (!cur || !needsRepeatTime(cur)) return;
+    const timed = withNineAm(cur);
+    const edited = { ...timed, scheduleDisplay: formatDisplay(new Date(timed.scheduleAt!), true, true) };
+    const next = recordsRef.current.map((r) => (r.id === id ? edited : r));
+    commit(next);
+    recordsRef.current = next;
+    await resyncAlarms(next).catch(() => {});
+    maybeAskAlarmScreenAfterSave(true);
+  };
+  /** "이번만 건너뛰기": 그 회차만 빼고(repeatSkips) 다시 건다 — 그 회차의 알람·스누즈는 재동기화가 세 경로 모두에서 지운다 */
+  const skipOnce = async (id: string, dayDate: Date) => {
+    const day = ymd(dayDate);
+    const next = recordsRef.current.map((r) => (r.id === id ? { ...r, repeatSkips: addSkip(r.repeatSkips, day) } : r));
+    commit(next);
+    recordsRef.current = next;
+    const after = next.find((r) => r.id === id);
+    // 무엇이 바뀌었는지 아래 띠로 잠깐 알린다 — "3월 5일 알람은 쉬어요. 다음은 …" · [되돌리기]
+    if (after) showSkipBand({ id, day, text: skipNotice(after, dayDate, t) });
+    await resyncAlarms(next).catch(() => {});
+  };
+  /** 건너뛰기 되돌리기: repeatSkips에서 그 날짜를 빼고 다시 건다 */
+  const undoSkip = async (id: string, day: string) => {
+    setSkipBand(null);
+    const next = recordsRef.current.map((r) => (r.id === id ? { ...r, repeatSkips: removeSkip(r.repeatSkips, day) } : r));
+    commit(next);
+    recordsRef.current = next;
+    await resyncAlarms(next).catch(() => {});
+  };
+  // 건너뛰기 안내 띠 — 일정 화면의 되돌리기 띠와 같은 방식(화면에 떠 있을 때만 쓰는 setTimeout 하나, UNDO_MS 뒤 사라짐)
+  const [skipBand, setSkipBand] = useState<{ id: string; day: string; text: string } | null>(null);
+  const skipBandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showSkipBand = (b: { id: string; day: string; text: string }) => {
+    if (skipBandTimerRef.current) clearTimeout(skipBandTimerRef.current);
+    setSkipBand(b);
+    skipBandTimerRef.current = setTimeout(() => { skipBandTimerRef.current = null; setSkipBand(null); }, UNDO_MS + 2000); // 문장이 길어 2초 더
+  };
+  useEffect(() => () => { if (skipBandTimerRef.current) clearTimeout(skipBandTimerRef.current); }, []);
+
   const startRecording = async () => {
+    setSavedCard(null);
     if (!permissionGranted) {
       // 시작 때 못 물었거나(알람이 울리는 중에 열림) 거절했던 경우 — 사용자가 직접 누른 지금 한 번 더 묻는다.
       // 다시 묻지 않음 상태면 시스템 창 없이 바로 거절이 돌아오고 아래 안내가 뜬다.
@@ -1119,7 +1238,9 @@ function AppInner() {
       const savedUri = keepAudio(id);
       let notifIds: string[] | undefined;
       const remindBefore = normalizeRemind(parsed.remindBefore ?? defaultRemind);
-      if (parsed.date && parsed.hasTime) {
+      // 반복을 말로 했으면("매달 25일"·"매주"·"음력") 바로 반복 — 알람은 회차마다 재동기화가 건다(아래 commit 뒤)
+      const repeat = parsed.date && !parsed.endDate ? parsed.repeat : undefined;
+      if (parsed.date && parsed.hasTime && !repeat) {
         const ids = await scheduleAlarm(id, parsed.content || transcript, parsed.date, 'both', { remindBefore, voiceUri: voiceUriOf({ uri: savedUri, alarmMode: 'both' }) });
         if (ids.length) notifIds = ids;
       }
@@ -1135,10 +1256,15 @@ function AppInner() {
         alarmMode: 'both',
         remindBefore,
         exactAlarm: true,
+        repeat,
         createdAt: Date.now(),
       };
-      commit([record, ...records]);
+      const nextList = [record, ...records];
+      commit(nextList);
+      if (repeat) resyncWithLatest([record]);
       setSelectedDate(recordedDate);
+      // 결과 카드: 날짜가 있는 하루짜리 일정이면 '반복할까요?'를 묻고, 반복을 말로 했으면 '↻ 매월 25일'만 보여 준다
+      if (parsed.date && !parsed.endDate && !parsed.sendTo) setSavedCard({ id, asked: !repeat });
       if (res.audioLost) notifyAudioLost();
       // 말로 보내기("…엄마한테 보내줘"): 내 달력에 저장한 뒤(알람도 평소대로) 보낼지 묻는 시트를 연다.
       // 녹음 창이 닫힌 뒤에 연다(iOS는 창을 두 개 동시에 못 띄운다). 보내기는 시트에서 사용자가 고른다
@@ -1148,7 +1274,7 @@ function AppInner() {
         voiceSendTimerRef.current = setTimeout(() => { voiceSendTimerRef.current = null; setVoiceSend({ id, to }); }, 450);
       } else if (!res.audioLost) {
         // 보내기 시트·녹음 유실 안내와 겹치지 않을 때만 — 알람 화면 허용 안내(한 실행에 한 번)
-        maybeAskAlarmScreenAfterSave(!!notifIds?.length);
+        maybeAskAlarmScreenAfterSave(!!notifIds?.length || (!!repeat && parsed.hasTime));
       }
     };
 
@@ -1185,6 +1311,7 @@ function AppInner() {
             for (const a of target.appends ?? []) if (a.uri) deleteAudio(a.uri);
             await cancelAlarmGroup(target.id, target.notifIds);
             await commitDeleted(target.id);
+            if (target.repeat) await resyncAlarms(recordsRef.current.filter((r) => r.id !== target.id)).catch(() => {}); // 반복 회차 알람까지
             releaseUnused(target.attachments ?? [], recordsRef.current.filter((r) => r.id !== target.id));
             setSelectedDate(recordedDate);
           }},
@@ -1307,11 +1434,14 @@ function AppInner() {
         const old = dec.existing;
         await cancelAlarmGroup(old.id, old.notifIds);
         const next = applySharedUpdate(old, data, armed);
-        const ids = armed
+        // 반복 일정이면 기준 id로 걸지 않고(두 번 울림) 재동기화가 회차 알람을 건다
+        const ids = armed && !isRepeating(next)
           ? await scheduleAlarm(next.id, next.content, data.date, next.alarmMode ?? 'both', { remindBefore: next.remindBefore, exactAlarm: next.exactAlarm, voiceUri: voiceUriOf(next), alarmSound: next.alarmSound })
           : [];
-        commit(recordsRef.current.map((r) => (r.id === old.id ? { ...next, notifIds: ids.length ? ids : undefined } : r)));
-        maybeAskAlarmScreenAfterSave(ids.length > 0);
+        const updated = { ...next, notifIds: ids.length ? ids : undefined };
+        commit(recordsRef.current.map((r) => (r.id === old.id ? updated : r)));
+        if (old.repeat || isRepeating(next)) resyncWithLatest([updated]);
+        maybeAskAlarmScreenAfterSave(ids.length > 0 || (armed && isRepeating(next)));
       } else {
         const id = Date.now().toString();
         const rec = recordFromShared(data, id, armed);
@@ -1349,7 +1479,7 @@ function AppInner() {
   const openNewOn = (d: Date) => { clearCarry(); setNewDefaultDate(d); setEditing(null); setAppendMode(false); setEditorOpen(true); };
   // 있는 일정 고치기는 일정 화면(상세+수정 합친 화면)에서 한다. "정하기"는 날짜 팝업을 바로 띄운다
   const openEdit = (r: ScheduleRecord) => { setDetailSheet({ kind: 'date', nonce: Date.now() }); setDetailId(r.id); };
-  const openAppend = (r: ScheduleRecord) => { clearCarry(); setEditing(r); setAppendMode(true); setEditorOpen(true); };
+  const openAppend = (r: ScheduleRecord) => { clearCarry(); setEditing(recordsRef.current.find((x) => x.id === r.id) ?? r); setAppendMode(true); setEditorOpen(true); };
   const closeEditor = () => { clearCarry(); setImportSeed(null); setEditorOpen(false); };
   // 상세의 사진 보기 [📅 이 사진으로 일정 만들기]: 상세를 닫고 새 일정 화면을 열어 그 사진의 글자를 읽는다
   const [importSeed, setImportSeed] = useState<ImportSeed | null>(null);
@@ -1388,6 +1518,14 @@ function AppInner() {
   const unmarkOutcome = async (id: string, transform: (list: ScheduleRecord[]) => ScheduleRecord[]) => {
     const rec = recordsRef.current.find((r) => r.id === id);
     let ids: string[] | null = null;
+    if (rec && isRepeating(rec)) {
+      // 반복 일정은 기준 id로 걸지 않는다(두 번 울림) — 회차 알람은 재동기화가
+      const next = transform(recordsRef.current);
+      commit(next);
+      const edited = next.find((r) => r.id === id);
+      if (edited) resyncWithLatest([edited]);
+      return;
+    }
     if (rec && isMovedAway(rec) && !isPastItem(rec) && rec.hasTime && rec.scheduleAt != null) {
       await cancelAlarmGroup(rec.id, rec.notifIds);
       ids = await scheduleAlarm(rec.id, rec.content || rec.transcript, new Date(rec.scheduleAt), rec.alarmMode ?? 'both', {
@@ -1467,7 +1605,10 @@ function AppInner() {
       if (nextId && r.id === nextId && !r.carriedFrom) return { ...r, carriedFrom: prev.id };
       return r;
     });
-    commit(syncCarryDate(next, prev.id));
+    const restored = syncCarryDate(next, prev.id);
+    commit(restored);
+    // 반복을 바꾼 저장을 되돌렸으면 회차 알람도 맞춘다(rearmToRecord는 반복 일정을 기준 id로 걸지 않는다)
+    if (prev.repeat || cur.repeat) { recordsRef.current = restored; resyncAlarms(restored).catch(() => {}); }
   };
 
   // 휴가 같은 기간 일정과 겹치면 저장 전에 먼저 알린다 — 그래도 넣을 수 있다(2026-10-18 사용자 요청).
@@ -1537,13 +1678,18 @@ function AppInner() {
     // 미룬 일정을 날짜는 그대로 두고 고치면 미룸 표시를 지키고 알람도 다시 걸지 않는다(날짜를 고치면 표시를 풀고 다시 건다)
     const silenced = !!before && isMovedAway(before) && !isPastItem(before) && !dateChanged;
     const notifAt = res.hasTime && res.date.getTime() > Date.now() && !silenced && !stillNoDate ? res.date : null;
+    // 저장 뒤 달력을 옮길 날: 반복 일정이면 다음 회차의 날(첫 회차 달로 뒤로 가지 않게)
+    let jumpDay: Date | null = null;
     if (res.id) {
       const old = records.find((r) => r.id === res.id);
       // 알람 소리: undefined = 그대로, null = 설정 기본을 따르게(필드를 비운다)
       const alarmSound = res.alarmSound === undefined ? old?.alarmSound : (res.alarmSound ?? undefined);
-      // 옛 알람(두 경로)을 끄고 새 날짜·알림으로 다시 건다
+      // 반복: undefined = 그대로, null = [안 함](한 번짜리로). 날짜 미정·기간 일정은 반복하지 않는다
+      const repeatNow = stillNoDate || endAt ? undefined : res.repeat === undefined ? old?.repeat : (res.repeat ?? undefined);
+      const repeatTouched = !!(repeatNow || old?.repeat);
+      // 옛 알람(두 경로)을 끄고 새 날짜·알림으로 다시 건다. 반복이면 기준 id로는 걸지 않는다(회차 알람은 아래 재동기화)
       const notifIds = await rearmAlarms(res.id, old?.notifIds, {
-        content: res.content, at: notifAt, alarmMode: res.alarmMode,
+        content: res.content, at: repeatNow ? null : notifAt, alarmMode: res.alarmMode,
         remindBefore: res.remindBefore, exactAlarm: res.exactAlarm,
         voiceUri: voiceUriOf({ uri: old?.uri, voiceAlarm: !!res.voiceAlarm, alarmMode: res.alarmMode }),
         alarmSound,
@@ -1567,6 +1713,9 @@ function AppInner() {
               alarmSound,
               voiceAlarm: r.uri ? voiceAlarmToStore(!!res.voiceAlarm) : r.voiceAlarm,
               appends: res.append ? [...(r.appends ?? []), makeAppendEntry(r.id, res.append)] : r.appends,
+              repeat: repeatNow,
+              repeatSkips: repeatNow ? r.repeatSkips : undefined,
+              outcome: repeatNow ? undefined : r.outcome, // 반복이면 결과 표시를 지운다(회차마다 물려받지 않게)
               // 내용이 바뀌면 기존 단어별 타임스탬프는 무효 → 카드 표시도 새 내용으로
               segments: res.content.trim() !== (r.content || r.transcript || '').trim() ? undefined : r.segments,
             }
@@ -1576,8 +1725,12 @@ function AppInner() {
       // 결과를 표시한 지난 일정을 앞으로의 날짜로 옮기면 그 표시는 더 맞지 않으니 지운다
       const synced = syncCarryDate(next, res.id);
       const moved = synced.find((r) => r.id === res.id);
-      commit(moved?.outcome && !isPastItem(moved) && !silenced ? dropOutcome(synced, res.id) : synced);
-      maybeAskAlarmScreenAfterSave(!!notifIds?.length);
+      const finalList = moved?.outcome && !isPastItem(moved) && !silenced ? dropOutcome(synced, res.id) : synced;
+      commit(finalList);
+      const edited = finalList.find((r) => r.id === res.id);
+      if (repeatTouched && edited) resyncWithLatest([edited]);
+      if (edited?.repeat) jumpDay = calendarDayAfterSave(edited);
+      maybeAskAlarmScreenAfterSave(!!notifIds?.length || (!!repeatNow && res.hasTime));
     } else {
       const id = Date.now().toString();
       // 새 일정 화면의 마이크로 말했다면 그 녹음을 메인 녹음으로 남긴다 (마이크 FAB로 만든 일정과 같게)
@@ -1589,7 +1742,8 @@ function AppInner() {
       const voiceOn = !!res.voiceAlarm && !!uri;
       const voiceAlarm = uri ? voiceAlarmToStore(!!res.voiceAlarm) : undefined;
       const alarmSound = res.alarmSound ?? undefined; // 새 일정은 보통 없음 = 설정 기본(다시 잡은 일정만 원래 소리)
-      const newIds = notifAt
+      const repeatNew = endAt ? undefined : res.repeat ?? undefined; // 반복이면 회차 알람은 아래 재동기화가 건다
+      const newIds = notifAt && !repeatNew
         ? await scheduleAlarm(id, res.content, notifAt, res.alarmMode, {
             remindBefore: res.remindBefore, exactAlarm: res.exactAlarm, alarmSound,
             voiceUri: voiceUriOf({ uri, voiceAlarm: voiceOn, alarmMode: res.alarmMode }),
@@ -1603,6 +1757,7 @@ function AppInner() {
         hasDate: true, hasTime: res.hasTime, notifIds, alarmMode: res.alarmMode,
         remindBefore: res.remindBefore, exactAlarm: res.exactAlarm, voiceAlarm, alarmSound,
         attachments: res.attachments?.length ? res.attachments : undefined, // 붙여넣기·사진에서 만든 일정의 원문 메모·사진
+        repeat: repeatNew,
         createdAt: Date.now(),
       };
       const carry = carryRef.current;
@@ -1610,18 +1765,35 @@ function AppInner() {
       const from = carry?.kind === 'moved' ? records.find((r) => r.id === carry.fromId) : undefined;
       if (from) await cancelAlarmGroup(from.id, from.notifIds);
       const linked = carry ? linkCarry([rec, ...records], carry.fromId, carry.kind, rec) : [rec, ...records];
-      commit(from ? linked.map((r) => (r.id === from.id ? { ...r, notifIds: undefined } : r)) : linked);
-      maybeAskAlarmScreenAfterSave(!!notifIds?.length);
+      const finalNew = from ? linked.map((r) => (r.id === from.id ? { ...r, notifIds: undefined } : r)) : linked;
+      commit(finalNew);
+      if (repeatNew) resyncWithLatest(finalNew.filter((r) => r.id === id || r.id === from?.id));
+      if (repeatNew) jumpDay = calendarDayAfterSave(rec);
+      // 붙여넣기·사진 글자 미리보기에서 바로 저장했으면 말로 저장한 것과 같은 결과 카드(반복할까요? / 9시로 넣을까요?)
+      if (res.fromText && !endAt && !carry) setSavedCard({ id, asked: !repeatNew });
+      maybeAskAlarmScreenAfterSave(!!notifIds?.length || (!!repeatNew && res.hasTime));
     }
     clearCarry();
     setImportSeed(null);
-    setSelectedDate(new Date(res.date.getFullYear(), res.date.getMonth(), res.date.getDate()));
+    setSelectedDate(jumpDay ?? new Date(res.date.getFullYear(), res.date.getMonth(), res.date.getDate()));
     setEditorOpen(false);
     return true;
   };
 
   // 삭제 진입점 3곳(편집기 휴지통·상세 휴지통·카드 길게 누르기)이 같은 확인 창을 쓴다
   const confirmDelete = (r: ScheduleRecord) => {
+    // 반복 일정만: 이번만 건너뛰기 / 반복 전부 지우기 / 취소. r은 목록·날짜 시트의 회차 사본일 수 있다(id 그대로, scheduleAt = 그 회차)
+    const real = recordsRef.current.find((x) => x.id === r.id);
+    if (real && isRepeating(real)) {
+      // 건너뛸 회차: 고른 회차가 아직 안 왔으면 그 회차, 아니면 지금 이후 첫 회차(lib/repeat.ts skipTarget). 버튼에 그 날짜를 쓴다
+      const day = skipTarget(real, r.scheduleAt, Date.now());
+      Alert.alert(t('반복 일정이에요'), `"${(real.content || real.transcript || '').slice(0, 60)}"`, [
+        ...(day ? [{ text: t('{date}만 건너뛰기', { date: skipDayLabel(day, t) }), onPress: () => { setDetailId(null); skipOnce(real.id, day).catch(() => {}); } }] : []),
+        { text: t('반복 전부 지우기'), style: 'destructive' as const, onPress: async () => { setDetailId(null); await handleEditorDelete(real.id); } },
+        { text: t('취소'), style: 'cancel' as const },
+      ]);
+      return;
+    }
     Alert.alert(t('일정 삭제'), t('이 일정을 삭제할까요?') + `\n\n"${(r.content || r.transcript || '').slice(0, 60)}"`, [
       { text: t('취소'), style: 'cancel' },
       { text: t('삭제'), style: 'destructive', onPress: async () => { setDetailId(null); await handleEditorDelete(r.id); } },
@@ -1650,6 +1822,8 @@ function AppInner() {
     for (const a of target?.appends ?? []) if (a.uri) deleteAudio(a.uri);
     if (target) await cancelAlarmGroup(target.id, target.notifIds);
     await commitDeleted(id); // 이 일정과 이어진 "→ 날짜"·"← 원래 일정" 연결도 끊는다
+    // 반복 일정이었으면 회차 알람(id@날짜)을 세 경로(Expo·Android 네이티브·AlarmKit) 모두에서 지운다 — 재동기화가 목록에 없는 것을 지운다
+    if (target?.repeat) await resyncAlarms(recordsRef.current.filter((r) => r.id !== id)).catch(() => {});
     releaseUnused(target?.attachments ?? [], recordsRef.current.filter((r) => r.id !== id)); // 사진·파일 원본은 그대로, 열람 권한만
     setEditorOpen(false);
   };
@@ -1762,24 +1936,32 @@ function AppInner() {
       {/* ── 탭 세그먼트 ── */}
       <View style={styles.segmentWrap}>
         <View style={styles.segment}>
-          <TouchableOpacity
-            style={[styles.segTab, activeTab === 'calendar' && styles.segTabActive]}
-            onPress={() => setActiveTab('calendar')}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.segTabText, activeTab === 'calendar' && styles.segTabTextActive]}>
-              {t('달력')}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.segTab, activeTab === 'all' && styles.segTabActive]}
-            onPress={() => setActiveTab('all')}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.segTabText, activeTab === 'all' && styles.segTabTextActive]}>
-              {t('일정')}
-            </Text>
-          </TouchableOpacity>
+          {/* 달력 · 일정 · 반복 — 칸마다 작은 선 아이콘(고른 칸은 파랑). 좁은 폰(SE 375pt)·긴 언어에서도 한 줄로 */}
+          {([
+            ['calendar', '달력', CalendarIcon],
+            ['all', '일정', ClockIcon],
+            ['repeat', '반복', RepeatIcon],
+          ] as const).map(([key, label, Icon]) => {
+            const on = activeTab === key;
+            return (
+              <TouchableOpacity
+                key={key}
+                style={[styles.segTab, on && styles.segTabActive]}
+                onPress={() => setActiveTab(key)}
+                activeOpacity={0.8}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                testID={`tab-${key}`}
+              >
+                <View style={styles.segTabInner}>
+                  <Icon size={15} color={on ? C.accent : C.textSub} />
+                  <Text style={[styles.segTabText, on && styles.segTabTextActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                    {t(label)}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
         </View>
       </View>
 
@@ -1808,11 +1990,40 @@ function AppInner() {
             shifts={shifts}
           />
         )
+      ) : activeTab === 'repeat' ? (
+        <View style={styles.allWrap}>
+          <RepeatList records={records} onPress={openDetail} nowTick={Math.floor(currentTime.getTime() / 60000)} />
+        </View>
       ) : (
         <View style={styles.allWrap}>
-          <AllSchedulesList records={records} onPress={openDetail} onAppend={openAppend} onFixDate={openEdit} onLongPress={openCardMenu} compact={listCompact} onAddOnDate={openNewOn} jump={listJump} />
+          <AllSchedulesList records={listRecords} allRecords={records} onPress={openDetail} onAppend={openAppend} onFixDate={openEdit} onLongPress={openCardMenu} compact={listCompact} onAddOnDate={openNewOn} jump={listJump} />
         </View>
       )}
+
+      {/* ── 반복 건너뛰기 안내 띠 + [되돌리기] ── */}
+      {skipBand ? (
+        <View style={styles.skipBand} testID="skip-band" accessibilityLiveRegion="polite">
+          <Text style={styles.skipBandText}>{skipBand.text}</Text>
+          <TouchableOpacity onPress={() => { undoSkip(skipBand.id, skipBand.day).catch(() => {}); }} accessibilityRole="button" testID="skip-undo" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <Text style={styles.skipBandBtn}>{t('되돌리기')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {/* ── 말로 저장한 뒤 결과 카드('반복할까요?') — 목록을 가리지 않게 FAB 위 흐름 안에 둔다 ── */}
+      {savedCardRecord && savedCard ? (
+        <View style={styles.savedCardWrap}>
+          <SavedResultCard
+            record={savedCardRecord}
+            asked={savedCard.asked && !savedCardRecord.repeat}
+            onPick={(k) => { setSavedCard({ id: savedCardRecord.id, asked: false }); applyRepeat(savedCardRecord.id, k).catch(() => {}); }}
+            onClose={() => setSavedCard(null)}
+            askTime={!savedCard.timeClosed && needsRepeatTime(savedCardRecord)}
+            onNineAm={() => { setSavedCard({ ...savedCard, timeClosed: true }); setNineAm(savedCardRecord.id).catch(() => {}); }}
+            onPickTime={() => { setSavedCard(null); openEdit(savedCardRecord); }}
+          />
+        </View>
+      ) : null}
 
       {/* ── 녹음 버튼 ── 목록 위에 떠 있으면 마지막 카드를 가려서(2026-10-14 폰 피드백) 목록 아래 고정 영역에 둔다 */}
       <View style={[styles.fabWrap, { paddingBottom: 10 + insets.bottom }]}>
@@ -2011,7 +2222,8 @@ const makeStyles = (C: Palette) => StyleSheet.create({
     flex: 1, paddingVertical: 9, borderRadius: 9, alignItems: 'center',
   },
   segTabActive: { backgroundColor: C.surfaceHigh },
-  segTabText: { color: C.textSub, fontSize: 14, fontWeight: '600' },
+  segTabInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 4, maxWidth: '100%' },
+  segTabText: { color: C.textSub, fontSize: 14, fontWeight: '600', flexShrink: 1 }, // 줄어들 수 있어야 numberOfLines·adjustsFontSizeToFit가 듣는다(좁은 폰·긴 언어)
   segTabTextActive: { color: C.text },
 
   // 달력 탭
@@ -2082,6 +2294,14 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   resultBtnText: { color: C.text, fontSize: 12, fontWeight: '600' },
 
   // FAB
+  // 일정 화면 되돌리기 띠(ScheduleDetail undoBar)와 같은 모양 — FAB 위 흐름 안
+  skipBand: {
+    marginHorizontal: 16, marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+    paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14, backgroundColor: '#1b2440',
+  },
+  skipBandText: { color: '#fff', fontSize: 15, fontWeight: '700', flexShrink: 1 },
+  skipBandBtn: { color: '#8fb3ff', fontSize: 15, fontWeight: '800' },
+  savedCardWrap: { paddingHorizontal: 16, paddingTop: 8 },
   fabWrap: {
     alignItems: 'center', paddingTop: 8, paddingBottom: 10,
     backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border,

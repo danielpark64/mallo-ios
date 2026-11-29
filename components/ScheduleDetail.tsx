@@ -15,7 +15,9 @@ import { useFontScale, useTheme, type Palette } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { normalizeRemind, remindLabel } from '../lib/reminders';
 import { MODE_EMOJI, MODE_LABEL, type AlarmMode } from './ScheduleFields';
-import { AlarmSheet, AttachSheet, ContentSheet, DateSheet, ExportSheet, OutcomeSheet, PostponeHelp, type SheetSave } from './DetailSheets';
+import { AlarmSheet, AttachSheet, ContentSheet, DateSheet, ExportSheet, OutcomeSheet, PostponeHelp, keepWhenResult, type SheetSave } from './DetailSheets';
+import { RepeatButtons, repeatFromKind, repeatLine } from './RepeatChoice';
+import { isRepeating, nextOccurrence, nextShownOccurrence, withNextOccurrence, type RepeatKind } from '../lib/repeat';
 import { formatDayHeader, formatTime, isPastItem } from '../lib/dateUtils';
 import { OUTCOME_BUTTON, isMovedAway, nextWhen, outcomeTag } from '../lib/outcome';
 import { copyRecords } from '../lib/exportUtils';
@@ -612,8 +614,11 @@ export function ScheduleDetail({
   const editable = !!onSave;
   const openContent = () => { if (editable) setSheet('content'); };
   const nowMs = Date.now();
-  const past = isPastItem(record); // 지난 일정이면 결과 버튼, 아직이면 미루기
-  const alarmPast = record.scheduleAt != null && record.scheduleAt <= nowMs; // 알람 시각이 지났다
+  // 반복 일정: 알람·지남 판정은 다음 회차 기준. 결과 표시·미루기는 반복 일정에 두지 않는다(회차별 결과는 다음 단계) — 지우기의 '이번만 건너뛰기'로 대신
+  const repeating = isRepeating(record);
+  const nextOcc = repeating ? nextShownOccurrence(record, new Date(nowMs)) : null; // 헤더·반복 탭과 같은 '다음' 기준
+  const past = repeating ? false : isPastItem(record); // 지난 일정이면 결과 버튼, 아직이면 미루기
+  const alarmPast = repeating ? !nextOcc : record.scheduleAt != null && record.scheduleAt <= nowMs; // 알람 시각이 지났다
   const movedAway = !alarmPast && isMovedAway(record); // 미룬 일정은 새 일정 쪽에서만 울린다
   const dayPart = record.scheduleAt != null ? formatDayHeader(new Date(record.scheduleAt)) : null;
   const endPart = record.endAt != null ? ` ~ ${formatDayHeader(new Date(record.endAt))}` : '';
@@ -632,8 +637,22 @@ export function ScheduleDetail({
     ? [...remind.map((m) => t(remindLabel(m))), t('정각 {state}', { state: t(exact ? '켬' : '끔') })].join(' · ')
     : t('알림 없음');
   // 미루기는 아직 오지 않은 하루짜리 일정만(기간 일정은 날짜를 고쳐서 옮긴다). 결과는 지난 일정
-  const canPostpone = !!onOutcome && !record.needsDate && record.scheduleAt != null && !past && record.endAt == null;
-  const canResult = !!onOutcome && !record.needsDate && record.scheduleAt != null && past;
+  const canPostpone = !repeating && !!onOutcome && !record.needsDate && record.scheduleAt != null && !past && record.endAt == null;
+  const canResult = !repeating && !!onOutcome && !record.needsDate && record.scheduleAt != null && past;
+  // ↻ 반복 한 줄: 날짜가 정해진 하루짜리 일정만(기간 일정·날짜 미정은 반복하지 않는다)
+  // 보내기·복사·내보내기: 반복 일정은 첫 회차(지난 날짜) 대신 다음 회차 날짜로(목록과 같은 기준). 반복 정보는 아직 싣지 않는다
+  const outRecord: ScheduleRecord = repeating ? (withNextOccurrence([record])[0] ?? record) : record;
+  const canRepeat = editable && !record.needsDate && record.scheduleAt != null && record.endAt == null;
+  const pickRepeat = async (k: RepeatKind | null) => {
+    if ((k ?? null) === (record.repeat?.kind ?? null)) return;
+    const base = keepWhenResult(record);
+    // [안 함]: 한 번짜리로 — 날짜는 가까운 다음 회차(지난 첫 회차로 돌아가지 않게)
+    const next = !k && repeating ? nextOccurrence(record, new Date(new Date().setHours(0, 0, 0, 0)).getTime()) : null;
+    const res = next
+      ? { ...base, date: next, keepWhen: next.getTime() === record.scheduleAt, repeat: null }
+      : { ...base, repeat: k ? repeatFromKind(k, record.repeat) : null };
+    if (await saveFromSheet(res)) afterSaved();
+  };
   const moved = record.outcome?.kind === 'moved';
   const outcomeOn = record.outcome?.kind;
   // 띠에 보여 줄 결과 꼬리표(지난 일정의 못 함·덜 함·바뀜). 다시 잡은 날짜가 있으면 그 줄로 대신한다
@@ -681,6 +700,14 @@ export function ScheduleDetail({
             <Text style={s.when}>{when}{editable ? <Text style={s.whenChevron}>{'  ›'}</Text> : null}</Text>
           </TouchableOpacity>
 
+          {/* 반복 일정: "↻ 매년 음력 2월 6일 (양력 3월 13일) · 오전 9:00" + 다음 회차 */}
+          {repeating ? (
+            <Text style={s.repeatLine} testID="detail-repeat-line">
+              {`↻ ${repeatLine(record, t, true)}`}
+              {nextOcc ? `\n${t('다음: {date}', { date: `${formatDayHeader(nextOcc)}${record.hasTime ? ' ' + formatTime(nextOcc) : ''}` })}` : ''}
+            </Text>
+          ) : null}
+
           {/* 상태 띠 — 날짜 미정·미룸·결과·받은 일정·지난 일정 */}
           {record.needsDate ? (
             <TouchableOpacity style={s.needsDateBar} onPress={() => editable && setSheet('date')} activeOpacity={0.8} accessibilityLabel={t('날짜 정하기')} testID="band-needsDate">
@@ -725,6 +752,14 @@ export function ScheduleDetail({
               <TouchableOpacity style={[s.chip, s.chipAccent]} onPress={() => editable && setSheet('alarm')} disabled={!editable} accessibilityRole="button" testID="remind-open">
                 <Text style={[s.chipText, s.chipTextAccent]}>{`⏰ ${remindChip}${editable ? ' ›' : ''}`}</Text>
               </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {/* ↻ 반복 [매년][매월][매주][안 함] — 알림 줄 아래. 누르면 바로 저장(되돌리기 띠) */}
+          {canRepeat ? (
+            <View style={s.repeatRow} testID="detail-repeat">
+              <Text style={s.repeatLabel}>{t('↻ 반복')}</Text>
+              <RepeatButtons value={record.repeat?.kind ?? null} onChange={(k) => { pickRepeat(k).catch(() => {}); }} offText="안 함" />
             </View>
           ) : null}
 
@@ -839,7 +874,7 @@ export function ScheduleDetail({
           <ContentSheet record={record} onCancel={closeSheet} onSave={saveFromSheet} onSaved={afterSaved} cancelRef={sheetCancelRef} />
         ) : null}
         {sheet === 'export' ? (
-          <ExportSheet onClose={closeSheet} onCopy={() => copyRecords([record])} onPreview={(k) => setPreview(k)} />
+          <ExportSheet onClose={closeSheet} onCopy={() => copyRecords([outRecord])} onPreview={(k) => setPreview(k)} />
         ) : null}
         {sheet === 'postpone' ? <PostponeHelp onClose={closeSheet} /> : null}
         {sheet === 'outcome' && onOutcome ? (
@@ -854,8 +889,8 @@ export function ScheduleDetail({
         ) : null}
       </SafeAreaView>
       </SafeAreaProvider>
-      <ExportPreview visible={preview != null} kind={preview ?? 'txt'} records={[record]} onClose={() => setPreview(null)} />
-      <SendSheet visible={sendOpen} record={record} onClose={() => setSendOpen(false)} />
+      <ExportPreview visible={preview != null} kind={preview ?? 'txt'} records={[outRecord]} onClose={() => setPreview(null)} />
+      <SendSheet visible={sendOpen} record={outRecord} onClose={() => setSendOpen(false)} />
     </Modal>
   );
 }
@@ -877,6 +912,9 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   body: { paddingHorizontal: 20, paddingBottom: 96 },
   when: { color: C.text, fontSize: 22, fontWeight: '800', lineHeight: 30, marginTop: 16 },
   whenChevron: { color: C.accent, fontSize: 22, fontWeight: '800' },
+  repeatLine: { color: C.accent, fontSize: 15, fontWeight: '700', marginTop: 6, lineHeight: 22 },
+  repeatRow: { marginTop: 14 },
+  repeatLabel: { color: C.textSub, fontSize: 13, fontWeight: '700', marginBottom: 8 },
   needsDateBar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10,
     marginTop: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10,

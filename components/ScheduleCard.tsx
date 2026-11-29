@@ -62,7 +62,8 @@ export function ScheduleCard({
     : spanDays > 1 ? t('{n}일간', { n: spanDays }) : t('시간 미정');
   const title = item.content || item.transcript || t('(내용 없음)');
   // 메모는 아래 별도 줄로 표시하므로 제목에서는 본문만 (중복 표시 방지)
-  const mainTitle = title.split('\n• ')[0];
+  // 반복 일정은 이름 앞에 ↻ (달력·목록 공용, lib/repeat.ts)
+  const mainTitle = (item.repeat ? '↻ ' : '') + title.split('\n• ')[0];
   const mode = (item as any).alarmMode as 'sound' | 'vibe' | 'both' | undefined;
   // 시간 미정(그날 0시 저장)은 그 날이 끝나야 지난 것, 날짜 미정은 지난 것으로 보지 않는다
   const isPast = isPastItem(item); // 날짜를 안 정한 녹음은 그날이 지나야 지난 것(dateUtils)

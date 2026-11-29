@@ -9,7 +9,7 @@ import { useFontScale, useTheme, type Palette } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { formatDayHeader, formatMonthLabel, formatMonthShort, weekdayLabels } from '../lib/dateUtils';
 import { clampZoom, panZoom, pinchZoom, type Zoom } from '../lib/calendarKit/zoom';
-import { cellMetrics, monthHeight, monthIndexAt, monthWeeks, singleDayIndex, weekBars, weekHeight, weekSubH, type CalDensity, type CalEvent, type CellMetrics } from '../lib/calendarKit/monthLayout';
+import { cellMetrics, monthHeight, monthIndexAt, monthListIndex, monthWeeks, singleDayIndex, weekBars, weekHeight, weekSubH, type CalDensity, type CalEvent, type CellMetrics } from '../lib/calendarKit/monthLayout';
 import { getHolidayShort, ymdKey } from '../lib/calendarKit/holidays';
 import { getSolarTerm } from '../lib/calendarKit/solarTerms';
 import { lunarCellText } from '../lib/calendarKit/lunar';
@@ -97,11 +97,10 @@ export const MonthScroll = memo(function MonthScroll({
 
   const singles = useMemo(() => singleDayIndex(events), [events]);
   const listRef = useRef<FlatList<number>>(null);
-  const indexOf = (y: number, m: number) => (y - base.getFullYear()) * 12 + (m - base.getMonth()) + BEFORE;
+  const indexOf = (y: number, m: number) => monthListIndex(base, y, m, BEFORE, BEFORE + AFTER + 1);
   // 1년 보기에서 달을 골라 돌아오면 새로 그려지므로, 그 달에서 바로 시작한다(그린 직후 scrollToIndex는 무시될 수 있다)
   const [initialIndex] = useState(() => {
-    const i = jumpTo ? indexOf(jumpTo.y, jumpTo.m) : BEFORE;
-    return i >= 0 && i < BEFORE + AFTER + 1 ? i : BEFORE;
+    return (jumpTo ? indexOf(jumpTo.y, jumpTo.m) : null) ?? BEFORE;
   });
   const firstJumpRef = useRef(jumpTo?.nonce ?? null);
   const [visible, setVisible] = useState(() => monthOf(initialIndex, base));
@@ -120,9 +119,28 @@ export const MonthScroll = memo(function MonthScroll({
 
   const scrollToMonth = useCallback((y: number, m: number, animated = true) => {
     const idx = indexOf(y, m);
-    if (idx < 0 || idx >= months.length) return;
+    if (idx == null) return;
     try { listRef.current?.scrollToIndex({ index: idx, animated }); } catch {}
   }, [base, months.length]);
+
+  // 그린 뒤에 jumpTo(nonce)가 바뀌면 그 달로 옮긴다 — 일정을 저장하면 그 일정의 달로.
+  // 반복 일정은 App이 다음 회차(lib/repeat.ts calendarDayAfterSave = nextShownOccurrence)의 날을 넘긴다.
+  // 전에는 처음 그릴 때만 썼다. 범위 밖이면 보던 달 그대로.
+  // 편집 창(모달)이 닫히는 중에는 스크롤이 무시되거나 되돌려질 수 있어, 잠시 뒤 아직 그 달이 아니면 한 번 더 옮긴다
+  const lastJumpRef = useRef(firstJumpRef.current);
+  useEffect(() => {
+    if (!jumpTo || jumpTo.nonce === lastJumpRef.current) return;
+    lastJumpRef.current = jumpTo.nonce;
+    const { y, m } = jumpTo;
+    if (indexOf(y, m) == null) return;
+    const t1 = setTimeout(() => scrollToMonth(y, m, false), 0);
+    const t2 = setTimeout(() => {
+      const v = visibleRef.current;
+      if (v.y !== y || v.m !== m) scrollToMonth(y, m, false);
+    }, 450);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTo, scrollToMonth]);
 
   // 글자 크기·음력·근무표가 바뀌어 칸 높이가 달라지면 같은 스크롤 위치가 엉뚱한 달(예: 10월→3월)이 된다 → 보던 달로 되돌린다.
   // 보던 달은 높이가 바뀌기 전(그리는 중)에 잡아 둔다 — 그린 뒤에는 보이는 달 값이 이미 바뀌어 있을 수 있다

@@ -5,6 +5,7 @@
 import { getLang, type Lang } from './i18n/lang';
 import { formatDisplay, parseSchedule } from './parseSchedule';
 import { cleanClipText } from './clipImport';
+import type { Repeat } from './repeat';
 
 export type ImportPreview = {
   /** 일정 내용(날짜·시간을 뺀 글, 짧게) */
@@ -17,6 +18,8 @@ export type ImportPreview = {
   display: string;
   endDate?: Date;
   remindBefore?: number[];
+  /** 파서가 잡은 반복(매년·매월·매주·음력) — 말로 넣은 것과 똑같이 저장한다(lib/repeat.ts) */
+  repeat?: Repeat;
   /** 원문(정리한 글) — 메모 첨부로 함께 남긴다 */
   source: string;
 };
@@ -114,6 +117,7 @@ export function buildImportPreview(raw: string, base: Date = new Date(), lang: L
     display: found && p.date ? (p.display || formatDisplay(p.date, p.hasDate, p.hasTime)) : '',
     endDate: found ? p.endDate : undefined,
     remindBefore: found ? p.remindBefore : undefined,
+    repeat: found && !p.endDate ? p.repeat : undefined,
     source,
   };
 }

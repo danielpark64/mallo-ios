@@ -87,7 +87,7 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 const endOf = (r: ScheduleRecord) => (r.endAt != null ? new Date(r.endAt) : null);
 
 /** 날짜·시간을 그대로 두고 내용·알림만 바꾸는 저장 값 */
-function keepWhenResult(r: ScheduleRecord): EditorResult {
+export function keepWhenResult(r: ScheduleRecord): EditorResult {
   return {
     id: r.id,
     content: r.content || r.transcript || '',

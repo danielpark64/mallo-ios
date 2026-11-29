@@ -8,13 +8,15 @@ import type { Lang } from './i18n/lang';
 import { buildWidgetPayload } from './widgetData';
 
 type Native = { setData(json: string): Promise<void>; launchedFromHistory?(): boolean };
+import { withNextOccurrence } from './repeat';
 const native = requireOptionalNativeModule<Native>('SayramWidget');
 
 /** 위젯 요약을 새로 쓰고 위젯을 다시 그리게 한다(모듈이 없는 환경에서는 아무것도 안 함) */
 export function publishWidget(records: ScheduleRecord[], shifts: ShiftData | null, lang: Lang, lunar = false, now: Date = new Date()) {
   if (!native) return;
   try {
-    native.setData(JSON.stringify(buildWidgetPayload(records, shifts, lang, now, { lunar }))).catch((e) => console.warn('위젯 갱신 실패', e));
+    // 반복 일정은 지금 이후 다음 회차 한 번으로(lib/repeat.ts) — 위젯은 기준 날짜(첫 회차)를 모른다. 달력 점도 그 회차 하나만
+    native.setData(JSON.stringify(buildWidgetPayload(withNextOccurrence(records, now, { byTime: true }), shifts, lang, now, { lunar }))).catch((e) => console.warn('위젯 갱신 실패', e));
   } catch (e) {
     console.warn('위젯 갱신 실패', e);
   }

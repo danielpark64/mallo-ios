@@ -31,6 +31,7 @@ import {
   scheduleAlarmKit,
 } from './alarmkit';
 import { baseOfRecordId, snoozePlan, snoozeStillDue } from './snoozeKeep';
+import { alarmOrder, expandForAlarms, repeatArmKey, type Repeat } from './repeat';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -417,7 +418,7 @@ export async function cancelAlarmGroup(recordId: string, notifIds?: string[]): P
  * - 겹쳐 돌면 마지막에 시작한 호출만 끝까지 간다(resyncGen)
  */
 export async function resyncAlarms(
-  records: Array<{
+  records0: Array<{
     id: string;
     content: string;
     transcript: string;
@@ -431,12 +432,19 @@ export async function resyncAlarms(
     voiceAlarm?: boolean;
     alarmSound?: string;
     outcome?: { kind: string };
+    /** 반복 일정(lib/repeat.ts) — 다음 회차 몇 개만 한 번짜리로 건다(회차 id "일정id@YYYYMMDD") */
+    repeat?: Repeat;
+    repeatSkips?: string[];
   }>
 ): Promise<void> {
   const gen = ++resyncGen;
   handledDuringResync.clear();
   try {
     const now = Date.now();
+    // 반복 일정은 회차마다 한 줄로 펼친다(다음 회차 ARM_COUNT개 + 바로 앞 회차 — 앞 회차는 지난 시각이라 걸리지 않고 스누즈 판정에만 쓰인다).
+    // 아래 스누즈 판정·전체 취소·다시 걸기는 회차 id를 그대로 일정 id처럼 다룬다 → 지운 반복·건너뛴 회차·[안 함]의 알람은 세 경로 모두에서 지워진다
+    lastRepeatKey = repeatArmKey(records0, now);
+    const records = expandForAlarms(records0, now);
     // "5분 후 다시"(스누즈)는 지우지 않는다(1.2.4 버그 31 — 교대알람 1.6.3 0012cfc와 같은 방식). 예전엔 세 경로를 통째로 지워
     // 지난 일정에 걸린 스누즈가 앱을 다시 열기만 해도(시작·소리 변경·백업 복원) 사라졌다. 지금 일정 목록과 맞춰 보아
     // 지운 일정·결과를 표시한 일정·앞으로 다시 걸리는 정각의 스누즈만 지우고 나머지는 남긴다(규칙은 lib/snoozeKeep.ts 한 곳).
@@ -453,8 +461,10 @@ export async function resyncAlarms(
     // 정각이 지났어도 미리 알림이 남아 있을 수는 없으므로(미리 알림은 정각보다 앞) 정각 기준으로 거른다
     const future = records
       .filter((r) => !r.needsDate && r.hasTime && r.scheduleAt != null && r.scheduleAt > now)
-      .filter((r) => r.outcome?.kind !== 'moved') // 다른 날로 미룬 일정은 새 일정 쪽에서만 울린다(lib/outcome isMovedAway)
-      .sort((a, b) => (a.scheduleAt ?? 0) - (b.scheduleAt ?? 0));
+      .filter((r) => r.outcome?.kind !== 'moved'); // 다른 날로 미룬 일정은 새 일정 쪽에서만 울린다(lib/outcome isMovedAway)
+    // 거는 순서(= iOS 64개 예산 우선순위): 한 번짜리 일정과 반복의 바로 다음 회차를 가까운 순으로 먼저,
+    // 반복의 그다음 회차(미리 걸어 두는 것)는 그 뒤 — 예산이 모자라면 미리 걸어 둔 회차부터 빠진다(lib/repeat.ts alarmOrder)
+    const ordered = alarmOrder(future);
     // [VOICE_ALARM] 보류된 기능 (lib/voiceAlarm.ts 스위치로 꺼짐)
     // 내 목소리 알람: 네이티브 예약을 비운 직후에 정리한다(그 전에 지우면 그 사이 울리는 알람이 기본음이 된다).
     // 앞으로 울릴 일정 것만 남긴다 — 지난 일정의 iOS 소리 파일(건당 1~2MB)이 쌓이지 않게.
@@ -462,7 +472,7 @@ export async function resyncAlarms(
     let budget = 60 - keptExpo; // 64개 한도에서 여유분 확보(Expo 알림만 센다 — 남긴 스누즈 알림도 자리를 차지한다)
     const akMode = isAlarmKitMode();
     let expoClosed = false;
-    for (const r of future) {
+    for (const r of ordered) {
       if (isStale(gen)) return;
       if (handledDuringResync.has(r.id)) continue; // 그사이 따로 다시 건 일정 — 옛 값으로 덮지 않는다
       const mode = r.alarmMode ?? 'both';
@@ -516,6 +526,18 @@ async function cancelAllExpoKeepSnooze(plan: ReturnType<typeof snoozePlan>): Pro
       .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => {}))
   );
   return keep.size;
+}
+
+// ── 반복 일정: 회차가 지나면 다음 회차를 채운다 ─────────────────────────────────
+// 마지막 재동기화 때의 "앞으로 회차 표"(lib/repeat.ts repeatArmKey). 백그라운드 타이머 없이 앱이 앞으로 올 때만 비교한다.
+let lastRepeatKey: string | null = null;
+
+/** 앱이 앞으로 왔을 때 부른다 — 반복 일정의 회차가 지나 미리 걸 회차가 바뀌었으면 전체 재동기화. 반복이 없거나 그대로면 아무것도 안 한다. */
+export async function resyncAlarmsIfRepeatDue(records: Parameters<typeof resyncAlarms>[0]): Promise<boolean> {
+  if (lastRepeatKey == null) return false; // 아직 첫 재동기화 전(시작 흐름이 곧 한다)
+  if (repeatArmKey(records, Date.now()) === lastRepeatKey) return false;
+  await resyncAlarms(records);
+  return true;
 }
 
 // ── iOS 26+ AlarmKit 권한 ──────────────────────────────────────────────

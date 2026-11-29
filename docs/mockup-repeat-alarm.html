@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>세이람 반복 시안</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 아주 단순하게 — 설명 한 줄, 폰 화면 세 장
+   IDEA: 말하고 나면 결과 아래에 '반복할까요?' 한 칸만 뜬다
+   PICTURE: 실제 앱 다크 색으로 그린 폰 화면 세 장
+   COLOUR and TYPE: 세이람 파랑 띠 + 앱 다크 / Noto Sans KR
+   LAYOUT: 폰 세 장이 가로로, 좁으면 세로로 */
+:root{color-scheme:light dark;--bg:light-dark(#eef3ff,#0a0d18);--ink:light-dark(#15172A,#F4F4FF);--sub:light-dark(#4C5070,#A6A6C4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.top{background:#2B6BD9;color:#fff;padding:clamp(26px,4vw,46px) max(5vw,16px) 26px}
+.top h1{font-size:clamp(28px,4vw,42px);line-height:1.1;margin:0 0 8px;font-weight:800}
+.top p{margin:0;max-width:60ch;opacity:.92}
+.band{padding:clamp(24px,3.5vw,44px) max(5vw,16px)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:30px 24px;max-width:1100px;margin:0 auto}
+.step h2{font-size:18px;margin:0 0 4px}
+.step p{margin:0 0 12px;color:var(--sub);font-size:14.5px}
+.ph{--a:#3D8BFF;--s:#232334;--sh:#32324C;--b:#40405E;--ts:#A6A6C4;--td:#5E5E7A;
+  background:#0E0E15;color:#F4F4FF;border-radius:34px;border:8px solid #1d1f2c;box-shadow:0 18px 40px -18px rgba(10,20,60,.55);
+  padding:18px 14px;height:470px;font-size:14px;max-width:330px;position:relative}
+.say{background:var(--sh);border-radius:16px 16px 16px 4px;padding:10px 13px;margin:4px 0 14px}
+.dim{color:var(--td);font-size:12px}
+.card{background:var(--s);border-radius:16px;padding:14px}
+.nm{font-weight:700;font-size:17px}
+.when{color:var(--ts);margin-top:3px}
+.rp{color:var(--a);font-weight:700}
+.ask{margin-top:14px;border-top:1px solid #34344c;padding-top:12px}
+.ask div{font-weight:600;margin-bottom:9px}
+.btns{display:flex;gap:8px}
+.btns span{flex:1;text-align:center;padding:10px 0;border-radius:12px;background:var(--sh);border:1px solid var(--b);font-weight:600}
+.btns span{font-size:13.5px}.btns span.no{flex:1;background:none;color:var(--ts);font-weight:500}
+.tap{outline:3px solid rgba(61,139,255,.55);outline-offset:3px}
+.del{position:absolute;left:14px;right:14px;bottom:18px;background:#26263a;border-radius:18px;padding:14px;text-align:center}.del a{display:block;padding:11px;margin-top:8px;border-radius:12px;background:var(--sh);color:#F4F4FF;font-weight:600;text-decoration:none}.del a.r{background:#F06A6A}.del a.n{background:none;color:var(--ts);font-weight:500}
+.chips6{display:flex;gap:6px;flex-wrap:nowrap;overflow:hidden;margin-bottom:10px}.chips6 span{flex:none;padding:6px 11px;border-radius:999px;background:var(--s);border:1px solid var(--b);font-size:12.5px}.chips6 span.on{background:var(--a);border-color:var(--a);font-weight:700}
+.li{display:flex;align-items:center;gap:10px;background:var(--s);border-radius:14px;padding:11px 12px;margin-top:7px}.li .rp{font-size:17px}.li>div{flex:1}.nm6{font-weight:700}.dim6{color:var(--ts);font-size:12.5px}.nx{color:var(--ts);font-size:12px;flex:none}
+.where{max-width:1100px;margin:0 auto 34px}.where .ph{height:auto}
+.hdr{display:flex;align-items:center;gap:6px;margin-bottom:10px}.hdr b{font-size:20px;flex:1;color:var(--ts)}.hdr .ic{background:var(--sh);border-radius:9px;padding:4px 9px;font-size:12px;color:var(--ts)}.hdr .r{border-radius:50%}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:#15151f;border-radius:12px;padding:3px}.tabs i{font-style:normal;text-align:center;padding:7px 0;border-radius:9px;color:var(--ts)}.tabs i.on{background:var(--sh);color:#fff;font-weight:700}
+em{font-style:normal;background:#F06A6A;color:#fff;border-radius:999px;padding:0 6px;font-size:11px;margin-left:3px}
+.twin{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:24px}
+.tabs3{display:grid;grid-template-columns:repeat(3,1fr);background:#15151f;border-radius:12px;padding:3px;gap:2px;margin-bottom:10px}.tabs3 i{font-style:normal;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 0;border-radius:9px;color:var(--ts);font-size:13.5px;white-space:nowrap;overflow:hidden}.tabs3 i.on{background:var(--sh);color:#fff;font-weight:700}.tabs3 svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.tabs3 i.on svg{stroke:var(--a)}.tabs3.sm i{font-size:12px;gap:3px}
+.mic{position:absolute;left:50%;bottom:22px;width:58px;height:58px;margin-left:-29px;border-radius:50%;background:#F06A6A;display:grid;place-items:center;box-shadow:0 0 0 8px rgba(240,106,106,.18)}
+.note{max-width:1100px;margin:0 auto}
+.note h2{font-size:20px;margin:0 0 8px}
+.note ul{margin:0;padding-left:20px}.note li{margin-bottom:6px;max-width:70ch}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>반복은 ‘반복할까요?’ 한 칸이면 끝</h1>
+  <p>말하거나 글자로 친 뒤 결과 아래에 [매년][매월][매주][아니요] 한 줄만 뜹니다. 고치기·지우기도 같은 한 줄로 합니다.</p>
+</header>
+
+<section class="band">
+<div class="where">
+  <div class="step">
+    <h2>첫 화면 탭을 세 칸으로 — 달력 · 일정 · 반복</h2>
+    <p>지금 ‘달력 | 일정’ 두 칸 옆에 <b>반복</b>을 더하고, 칸마다 작은 아이콘을 붙입니다. 반복 칸을 누르면 반복 일정만 모여 나옵니다.</p>
+    <div class="twin">
+      <div class="ph">
+        <div class="hdr"><b>세이람</b><span class="ic">☰</span><span class="ic">설정</span><span class="ic r">＋</span></div>
+        <div class="tabs3"><i><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>달력</i><i><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 9.5V13l2.5 2M4 5.5 6.5 3M20 5.5 17.5 3"/></svg>일정</i><i class="on"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4v4.5h-4.5"/></svg>반복</i></div>
+        <div class="li"><span class="rp">↻</span><div><div class="nm6">엄마 생일</div><div class="dim6">매년 3월 5일 · 오전 9:00</div></div><span class="nx">다음 3/5</span></div>
+        <div class="li"><span class="rp">↻</span><div><div class="nm6">아빠 생신</div><div class="dim6">매년 음력 2월 6일</div></div><span class="nx">다음 3/13</span></div>
+        <div class="li"><span class="rp">↻</span><div><div class="nm6">월세</div><div class="dim6">매달 25일 · 오전 10:00</div></div><span class="nx">다음 3/25</span></div>
+        <div class="li"><span class="rp">↻</span><div><div class="nm6">수학 학원</div><div class="dim6">매주 수 · 오후 4:00</div></div><span class="nx">다음 3/10</span></div>
+        <div class="dim" style="margin-top:10px;text-align:center">한 줄을 누르면 편집 화면 → [안 함]이나 지우기</div>
+      </div>
+      <div class="ph">
+        <div class="dim" style="margin-bottom:8px">작은 폰·긴 언어(독일어)에서도</div>
+        <div class="tabs3 sm"><i><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Kalender</i><i class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 9.5V13l2.5 2M4 5.5 6.5 3M20 5.5 17.5 3"/></svg>Termine</i><i><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4v4.5h-4.5"/></svg>Wiederh.</i></div>
+        <div class="dim" style="margin:14px 0 8px">반복이 하나도 없을 때</div>
+        <div class="tabs3"><i><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>달력</i><i><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 9.5V13l2.5 2M4 5.5 6.5 3M20 5.5 17.5 3"/></svg>일정</i><i class="on"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4v4.5h-4.5"/></svg>반복</i></div>
+        <div style="text-align:center;color:var(--ts);padding:34px 10px;line-height:1.7">아직 반복 일정이 없어요<br><span class="dim">“매년 3월 5일 엄마 생일”처럼 말해 보세요</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="grid">
+
+  <div class="step">
+    <h2>① 말하면 ‘반복할까요?’</h2>
+    <p>날짜가 있는 일정이면 결과 아래에 한 칸이 뜹니다. 안 누르면 한 번짜리입니다.</p>
+    <div class="ph">
+      <div class="dim">말한 내용</div>
+      <div class="say">“엄마 생일 3월 5일 아침 9시”</div>
+      <div class="card">
+        <div class="nm">엄마 생일</div>
+        <div class="when">3월 5일 (금) · 오전 9:00</div>
+        <div class="ask">
+          <div>반복할까요?</div>
+          <div class="btns"><span class="tap">매년</span><span>매월</span><span>매주</span><span class="no">아니요</span></div>
+        </div>
+      </div>
+      <div class="mic"><svg width="22" height="28" viewBox="0 0 24 30"><rect x="6" y="1" width="12" height="18" rx="6" fill="#fff"/><path d="M2 14a10 10 0 0 0 20 0M12 24v5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <h2>② [매년]을 누르면</h2>
+    <p>버튼이 사라지고 글자로 ‘↻ 매년’이 붙습니다. 그것으로 끝입니다.</p>
+    <div class="ph">
+      <div class="dim">말한 내용</div>
+      <div class="say">“엄마 생일 3월 5일 아침 9시”</div>
+      <div class="card">
+        <div class="nm">엄마 생일</div>
+        <div class="when">3월 5일 (금) · 오전 9:00</div>
+        <div class="when"><span class="rp">↻ 매년</span> · 다음: 2028년 3월 5일</div>
+      </div>
+      <div class="mic"><svg width="22" height="28" viewBox="0 0 24 30"><rect x="6" y="1" width="12" height="18" rx="6" fill="#fff"/><path d="M2 14a10 10 0 0 0 20 0M12 24v5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <h2>③ 반복을 말로 하면 버튼 없이</h2>
+    <p>‘매달·매주·음력’을 말하거나 치면 바로 반복으로 저장합니다. 묻는 칸은 뜨지 않습니다.</p>
+    <div class="ph">
+      <div class="dim">말한 내용</div>
+      <div class="say">“매달 25일 월세”</div>
+      <div class="card">
+        <div class="nm">월세</div>
+        <div class="when">3월 25일 (목)</div>
+        <div class="when"><span class="rp">↻ 매달 25일</span></div>
+      </div>
+      <div class="say" style="margin-top:14px">“음력 2월 6일 아빠 생신 매년”</div>
+      <div class="card">
+        <div class="nm">아빠 생신</div>
+        <div class="when"><span class="rp">↻ 매년 음력 2월 6일</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <h2>④ 고치기 — 일정을 누르면</h2>
+    <p>편집 화면에 같은 한 줄이 있습니다. 다른 것을 누르면 바뀌고, [안 함]을 누르면 한 번짜리가 됩니다.</p>
+    <div class="ph">
+      <div class="card">
+        <div class="nm">엄마 생일</div>
+        <div class="when">3월 5일 (금) · 오전 9:00</div>
+        <div class="ask">
+          <div>↻ 반복</div>
+          <div class="btns"><span style="background:var(--a);border-color:var(--a)">매년</span><span>매월</span><span>매주</span><span class="no">안 함</span></div>
+        </div>
+      </div>
+      <div class="dim" style="margin-top:12px">날짜·시간을 고치면 다음 반복부터 그대로 따라갑니다.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <h2>⑤ 지우기</h2>
+    <p>반복 일정을 지울 때만 한 번 묻습니다.</p>
+    <div class="ph">
+      <div class="card">
+        <div class="nm">엄마 생일 <span class="rp">↻</span></div>
+        <div class="when">매년 3월 5일 · 오전 9:00</div>
+      </div>
+      <div class="del">
+        <div style="font-weight:700">반복 일정이에요</div>
+        <a>올해만 건너뛰기</a>
+        <a class="r">반복 전부 지우기</a>
+        <a class="n">취소</a>
+      </div>
+    </div>
+  </div>
+
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="note">
+    <h2>정리</h2>
+    <ul>
+      <li>버튼은 <b>매년 · 매월 · 매주 · 아니요</b> 한 줄입니다(매월은 그 날짜, 매주는 그 요일로).</li>
+      <li>매달 마지막 날, 여러 요일, 음력은 말이나 글자로 넣습니다. 음력은 한국어·중국어에서만 알아듣습니다.</li>
+      <li>달력과 목록에서는 반복 일정 이름 옆에 ↻만 붙입니다. 첫 화면 탭 ‘반복’을 누르면 반복 일정만 모아 봅니다.</li>
+      <li>고치기: 일정 편집 화면의 같은 한 줄에서 바꾸거나 [안 함]. 지우기: ‘이번만 건너뛰기 / 전부 지우기’를 한 번 묻습니다.</li>
+    </ul>
+  </div>
+</section>
+</body>
+</html>
