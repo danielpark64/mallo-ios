@@ -61,6 +61,27 @@ export function weekdayLabelsFor(l: Lang): string[] {
   return INTL_WD_SHORT[l];
 }
 
+/**
+ * 반복 일정 '매주 {dow}'에 넣을 요일 이름. 달력 머리글(weekdayLabels)은 es·fr·pt가 한 글자("L"·"S")라 뜻이 겹쳐서 따로 둔다.
+ * ko "수" → "매주 수" / en "Wednesday" / ja "水" → "毎週水曜日" / zh "三" → "每周三" / es "miércoles" / fr "mercredi" / de "Mittwoch" / pt "quarta-feira"
+ */
+export function repeatWeekdayNamesFor(l: Lang): string[] {
+  switch (l) {
+    case 'ko': return WEEKDAYS;
+    case 'en': return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    case 'ja': return INTL_WD.ja;
+    case 'zh-Hans': case 'zh-Hant': return INTL_WD_SHORT[l];
+    case 'es': return ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+    case 'fr': return ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+    case 'de': return ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+    case 'pt': return ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  }
+}
+/** 현재 언어 기준 repeatWeekdayNamesFor */
+export function repeatWeekdayNames(): string[] {
+  return repeatWeekdayNamesFor(getLang());
+}
+
 /** 언어를 지정해 시각 표기 — ko "오후 3:00" / en "3:00 PM" / 그 외 24시간 "15:00" */
 export function formatTimeFor(d: Date, lang: Lang): string {
   const h = d.getHours();

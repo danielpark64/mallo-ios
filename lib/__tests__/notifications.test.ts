@@ -150,6 +150,84 @@ describe('resyncAlarms', () => {
   });
 });
 
+describe('resyncAlarms — 반복 일정(다음 몇 번만 미리 걸기)', () => {
+  const base = { transcript: '', hasTime: true as const };
+  const day = 86_400_000;
+  test('매주 반복은 다음 회차 3개를 회차 id로 건다(기준 일정 id로는 걸지 않는다)', async () => {
+    const now = Date.now();
+    await resyncAlarms([{ id: 'w', content: '학원', scheduleAt: now + 60 * 60_000, repeat: { kind: 'weekly' }, ...base }]);
+    const ids = mocked.scheduleNotificationAsync.mock.calls.map((c) => c[0].identifier as string);
+    const mains = ids.filter((i) => i.endsWith('_0'));
+    expect(mains.length).toBe(3);
+    expect(mains.every((i) => /^mallo_w@\d{8}_0$/.test(i))).toBe(true);
+    expect(ids).not.toContain('mallo_w_0');
+    const data = mocked.scheduleNotificationAsync.mock.calls.map((c) => (c[0].content.data as any).recordId);
+    expect(new Set(data).size).toBe(3); // 회차마다 다른 recordId
+  });
+  test('건너뛴 회차는 걸지 않는다', async () => {
+    const now = Date.now();
+    const first = new Date(now + 60 * 60_000);
+    const skip = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-${String(first.getDate()).padStart(2, '0')}`;
+    await resyncAlarms([{ id: 'w', content: '학원', scheduleAt: first.getTime(), repeat: { kind: 'weekly' }, repeatSkips: [skip], ...base }]);
+    const ids = mocked.scheduleNotificationAsync.mock.calls.map((c) => c[0].identifier as string);
+    expect(ids.some((i) => i.includes(`@${skip.replace(/-/g, '')}_`))).toBe(false);
+    expect(ids.filter((i) => i.endsWith('_0')).length).toBe(3);
+  });
+  test('지운 반복(목록에 없음)의 예약된 회차 알림은 지운다', async () => {
+    mocked.getAllScheduledNotificationsAsync.mockResolvedValueOnce([
+      { identifier: 'mallo_w@20991231_0', content: { data: { recordId: 'w@20991231', slotOffset: 0 } } } as any,
+    ]);
+    await resyncAlarms([]);
+    expect(mocked.cancelScheduledNotificationAsync).toHaveBeenCalledWith('mallo_w@20991231_0');
+  });
+  test('방금 울린 회차의 [5분 후 다시]는 남기고, 건너뛴 회차의 스누즈는 지운다', async () => {
+    const now = Date.now();
+    const rang = new Date(now - 10 * 60_000);
+    const key = `${rang.getFullYear()}${String(rang.getMonth() + 1).padStart(2, '0')}${String(rang.getDate()).padStart(2, '0')}`;
+    const dash = `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6)}`;
+    const snz = { identifier: `mallo_w@${key}_0`, content: { data: { recordId: `w@${key}`, slotOffset: 0, snooze: true } } } as any;
+    mocked.getAllScheduledNotificationsAsync.mockResolvedValueOnce([snz]);
+    await resyncAlarms([{ id: 'w', content: '학원', scheduleAt: rang.getTime(), repeat: { kind: 'weekly' }, ...base }]);
+    expect(mocked.cancelScheduledNotificationAsync).not.toHaveBeenCalledWith(snz.identifier);
+    jest.clearAllMocks();
+    mocked.getAllScheduledNotificationsAsync.mockResolvedValueOnce([snz]);
+    await resyncAlarms([{ id: 'w', content: '학원', scheduleAt: rang.getTime(), repeat: { kind: 'weekly' }, repeatSkips: [dash], ...base }]);
+    expect(mocked.cancelScheduledNotificationAsync).toHaveBeenCalledWith(snz.identifier);
+  });
+  test('[네]로 9시를 넣은 반복(hasTime true)은 기존 경로 그대로 회차 알람이 걸리고, 시간 없는 반복은 걸리지 않는다', async () => {
+    const d = new Date(Date.now() + 2 * 86_400_000);
+    const nine = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9).getTime();
+    await resyncAlarms([{ id: 'b', content: '생일', transcript: '', scheduleAt: nine, hasTime: true, repeat: { kind: 'monthly' } }]);
+    const mains = mocked.scheduleNotificationAsync.mock.calls.map((c) => c[0].identifier as string).filter((i) => i.endsWith('_0'));
+    expect(mains.length).toBe(2);
+    jest.clearAllMocks();
+    await resyncAlarms([{ id: 'b', content: '생일', transcript: '', scheduleAt: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), hasTime: false, repeat: { kind: 'monthly' } }]);
+    expect(mocked.scheduleNotificationAsync).not.toHaveBeenCalled();
+  });
+  test('iOS 64개 예산: 한 번짜리 일정이 반복의 미리 걸어 둔 회차에 밀려나지 않는다', async () => {
+    const now = Date.now();
+    // 매주 반복 10개(가까움) + 한 번짜리 10개(조금 먼 날) — 다음 회차만 해도 10×3, 한 번짜리 10×3 = 60
+    const weekly = Array.from({ length: 10 }, (_, i) => ({ id: `w${i}`, content: 'c', scheduleAt: now + (i + 1) * 60_000, repeat: { kind: 'weekly' as const }, ...base }));
+    const ones = Array.from({ length: 10 }, (_, i) => ({ id: `o${i}`, content: 'c', scheduleAt: now + 2 * day + i * 60_000, ...base }));
+    await resyncAlarms([...weekly, ...ones]);
+    const ids = mocked.scheduleNotificationAsync.mock.calls.map((c) => c[0].identifier as string);
+    expect(ids.length).toBe(60);
+    for (let i = 0; i < 10; i++) expect(ids).toContain(`mallo_o${i}_0`);
+    // 반복은 바로 다음 회차만 들어가고, 미리 걸어 둘 그다음 회차(7일 뒤)는 예산이 없어 빠진다
+    expect(ids.filter((i) => i.startsWith('mallo_w') && i.endsWith('_0')).length).toBe(10);
+  });
+  test('예산이 남으면 반복의 그다음 회차까지 채운다', async () => {
+    const now = Date.now();
+    await resyncAlarms([
+      { id: 'm', content: '월세', scheduleAt: now + 60_000, repeat: { kind: 'monthly' }, ...base },
+      { id: 'o', content: 'c', scheduleAt: now + 120_000, ...base },
+    ]);
+    const mains = mocked.scheduleNotificationAsync.mock.calls.map((c) => c[0].identifier as string).filter((i) => i.endsWith('_0'));
+    expect(mains.length).toBe(3); // 월세 2회차 + 한 번짜리
+    expect(mains[1]).toBe('mallo_o_0'); // 순서: 월세 다음 회차 → 한 번짜리 → 월세 그다음 회차
+  });
+});
+
 describe('scheduleAlarm — 미리 알림', () => {
   test('30분 전·1시간 전은 각각 한 번, 정각 3슬롯과 별도 식별자(recordId#preN)로 예약된다', async () => {
     const at = future(120);

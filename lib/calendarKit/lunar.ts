@@ -1,6 +1,7 @@
 // ─── 음력 표시 (달력 칸의 작은 글씨) ───────────────────────────────────────────────
 // 교대알람(src/utils lunarShortText)과 같은 방식. korean-lunar-calendar는 인터넷 없이 계산한다(1000~2050년).
 import KoreanLunarCalendar from 'korean-lunar-calendar';
+import type { Lang } from '../i18n/lang';
 
 // 생성자가 매번 오늘 날짜 계산과 캐시를 새로 만든다 — 저사양 기기(32)에서 칸마다 만들면 스크롤이 끊긴다.
 // 인스턴스 하나를 같이 쓰고, 결과는 날짜별로 기억한다.
@@ -31,4 +32,17 @@ export function lunarCellText(d: Date): string {
   const dot = full.indexOf('.');
   const day = full.slice(dot + 1);
   return day === '1' ? full : day;
+}
+
+/** 음력을 보이는 언어 — 한국어·중국어(간체·번체)만(2026-11-29 사용자, 기획 8번). 달력 [음력] 단추·칸·날짜 시트·위젯이 모두 이것을 본다 */
+export function showsLunarFor(l: Lang): boolean {
+  return l === 'ko' || l === 'zh-Hans' || l === 'zh-Hant';
+}
+
+/** 윤달 표시를 그 언어로: ko "윤6.4" → zh-Hans "闰6.4" · zh-Hant "閏6.4" */
+export function localizeLeap(text: string, l: Lang): string {
+  if (!text.startsWith('윤')) return text;
+  if (l === 'zh-Hans') return '闰' + text.slice(1);
+  if (l === 'zh-Hant') return '閏' + text.slice(1);
+  return text;
 }

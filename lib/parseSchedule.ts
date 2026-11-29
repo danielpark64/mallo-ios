@@ -4,6 +4,7 @@ import { getLang } from './i18n';
 import { parseScheduleEn } from './parseScheduleEn';
 import { parseScheduleIntl, formatDisplayIntl } from './parseScheduleIntl';
 import { extractSendIntent } from './parseSendIntent';
+import { nextSolarOfLunar, type Repeat } from './repeat';
 // STT로 받은 한국어 문장에서 날짜·시간을 추출해 실제 Date 로 변환한다.
 // 예) "내일 오후 3시에 팀 회의" → { date: 2026-06-07 15:00, content: "팀 회의" }
 
@@ -24,6 +25,8 @@ export type ParsedSchedule = {
   endDate?: Date;
   /** "…엄마한테 보내줘"처럼 말한 받는 사람(lib/parseSendIntent.ts). 그 구절은 content에서 빠진다 */
   sendTo?: string;
+  /** "매년·해마다·매달·매월·매주·음력"을 말했으면 반복(한국어만). 날짜는 첫 회차(lib/repeat.ts) */
+  repeat?: Repeat;
 };
 
 // 한글 고유어 수사 → 숫자 (시(時)에 주로 쓰임: 한시~열두시)
@@ -71,9 +74,81 @@ function parseByLang(input: string, base: Date, lang: ReturnType<typeof getLang>
   if (lang === 'en') return parseScheduleEn(input, base);
   if (lang !== 'ko') return parseScheduleIntl(input, base, lang);
   const pre = extractRemindBefore((input ?? '').trim());
-  const result0 = parseRangeKo(pre.text, base) ?? parseScheduleCore(pre.text, base);
+  const rep = extractRepeatKo(pre.text, base);
+  const result0 = rep ? applyRepeatKo(rep, base) : (parseRangeKo(pre.text, base) ?? parseScheduleCore(pre.text, base));
   return pre.remindBefore ? { ...result0, remindBefore: pre.remindBefore } : result0;
 }
+
+// ─── 반복 일정 (매년·매월·매주·음력) — 한국어만 ─────────────────────────────────────
+// "엄마 생일 3월 5일 매년" · "매달 25일 월세" · "매주 월요일 9시 회의" · "음력 2월 6일 아빠 생신"
+// 반복 낱말을 떼어 내고 남은 말은 평소 파서로 읽는다(날짜 = 첫 회차). 음력 날짜는 다음에 오는 양력 날로 바꾼다.
+// 음력을 말하면 매년(음력)으로 본다. 기간 일정("부터 …까지")과 같이 쓰면 반복은 무시한다(반복 기간은 아직 없음).
+type RepeatKo = { repeat: Repeat; text: string; orig: string; lunar?: { month: number; day: number; token: string } };
+// 반복 낱말은 낱말 경계에서만 — "철봉 매달리기"·"매달려"·"매달다"는 반복이 아니다.
+// 앞에 한글이 붙어 있지 않고, 뒤에 한글이 바로 오지 않아야 한다(뒤에 "N요일"이 붙는 "매주수요일"은 허용).
+const RB = '(?<![가-힣])';
+const RA = '(?=$|[^가-힣]|[월화수목금토일]요일)';
+const RE_WEEKDAY_EVERY = new RegExp(`${RB}매\\s+(?=[월화수목금토일]요일)`); // "매 월요일" = 매주 월요일(매월 아님)
+const RE_YEARLY = new RegExp(`${RB}(매년|해마다|매해|매 년)${RA}`);
+const RE_MONTHLY = new RegExp(`${RB}(매달|매월|다달이|매 달|매 월)(?=$|[^가-힣])`);
+const RE_WEEKLY = new RegExp(`${RB}(매주|주마다|매 주)${RA}`);
+function extractRepeatKo(text: string, base: Date): RepeatKo | null {
+  if (/부터/.test(text) && /까지/.test(text)) return null;
+  const lunarM = text.match(/음력\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+  let kind: Repeat['kind'] | null = null;
+  let out = text;
+  const cut = (re: RegExp) => { const m = out.match(re); if (m) { out = out.replace(m[0], ' '); return true; } return false; };
+  if (cut(RE_WEEKDAY_EVERY)) kind = 'weekly';
+  else if (cut(RE_YEARLY)) kind = 'yearly';
+  else if (cut(RE_MONTHLY)) kind = 'monthly';
+  else if (cut(RE_WEEKLY)) kind = 'weekly';
+  if (lunarM) {
+    const month = parseInt(lunarM[1], 10);
+    const day = parseInt(lunarM[2], 10);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 30 && nextSolarOfLunar(month, day, base)) {
+      out = out.replace(lunarM[0], ' ');
+      return { repeat: { kind: 'yearly', lunar: true }, text: out, orig: text, lunar: { month, day, token: lunarM[0] } };
+    }
+  }
+  if (!kind) return null;
+  // "음력"만 따로 말했으면(날짜 없이) 낱말만 지운다
+  out = out.replace(/음력/, ' ');
+  return { repeat: { kind }, text: out, orig: text };
+}
+
+function applyRepeatKo(rep: RepeatKo, base: Date): ParsedSchedule {
+  const core = parseScheduleCore(rep.text, base);
+  if (rep.lunar) {
+    const solar = nextSolarOfLunar(rep.lunar.month, rep.lunar.day, base)!;
+    const d = new Date(solar);
+    if (core.hasTime && core.date) d.setHours(core.date.getHours(), core.date.getMinutes(), 0, 0);
+    return { ...core, date: d, hasDate: true, display: formatDisplay(d, true, core.hasTime), repeat: rep.repeat };
+  }
+  if (!core.date) {
+    // "매주 회의"처럼 날짜·시간이 없으면 반복의 기준이 없다 → 반복 없이, 내용도 말한 그대로(낱말을 지우지 않는다)
+    return parseRangeKo(rep.orig, base) ?? parseScheduleCore(rep.orig, base);
+  }
+  if (rep.repeat.kind === 'monthly') {
+    // "매달 31일": 평소 파서는 짧은 달에 다음 달 1일로 넘겨 기준 날짜가 1일로 굳는다 →
+    // 그 날짜가 있는 가장 가까운 달(오늘 포함)을 기준으로 잡는다(짧은 달은 반복 계산이 그 달 마지막 날로 울린다)
+    const dm = /(\d{1,2})\s*월\s*\d{1,2}\s*일/.test(rep.text) ? null : rep.text.match(/(?<![월\d])(?:^|\s)(\d{1,2})\s*일(?!\s*(후|뒤|이따|있다가))/);
+    const D = dm ? parseInt(dm[1], 10) : 0;
+    if (D >= 29 && D <= 31) {
+      const today0 = startOfDay(base).getTime();
+      for (let k = 0; k <= 12; k++) {
+        const y = base.getFullYear() + Math.floor((base.getMonth() + k) / 12);
+        const m0 = (base.getMonth() + k) % 12;
+        if (D > new Date(y, m0 + 1, 0).getDate()) continue;
+        const d = new Date(y, m0, D, core.hasTime ? core.date.getHours() : 0, core.hasTime ? core.date.getMinutes() : 0, 0, 0);
+        if (startOfDay(d).getTime() < today0) continue;
+        if (core.hasTime && d.getTime() < base.getTime()) continue;
+        return { ...core, date: d, hasDate: true, display: formatDisplay(d, true, core.hasTime), repeat: rep.repeat };
+      }
+    }
+  }
+  return { ...core, repeat: rep.repeat };
+}
+
 
 function parseScheduleCore(input: string, base: Date): ParsedSchedule {
   const text = (input ?? '').trim();

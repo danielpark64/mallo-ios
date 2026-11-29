@@ -99,3 +99,20 @@ describe('적은 연도', () => {
     expect(ymdhm(at('ko', '1월 5일 검진')!.date)?.slice(0, 3)).toEqual([2027, 1, 5]);
   });
 });
+
+describe('글자로 넣어도 반복은 말과 똑같이(2026-11-29 미니 시험)', () => {
+  test('"음력 3월 21일 엄마 생일" → 매년 음력, 시간 없음', () => {
+    const p = at('ko', '음력 3월 21일 엄마 생일')!;
+    expect(p.repeat).toEqual({ kind: 'yearly', lunar: true });
+    expect(p.hasTime).toBe(false);
+    expect(p.content).toBe('엄마 생일');
+  });
+  test('"매달 25일 월세 10시" → 매월, 10시', () => {
+    const p = at('ko', '매달 25일 월세 10시')!;
+    expect(p.repeat).toEqual({ kind: 'monthly' });
+    expect(ymdhm(p.date)).toEqual([2026, 11, 25, 10, 0]);
+  });
+  test('반복 말이 없으면 repeat 없음', () => {
+    expect(at('ko', '11/25 오후 2시 치과 예약')!.repeat).toBeUndefined();
+  });
+});

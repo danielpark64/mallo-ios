@@ -1233,6 +1233,7 @@ def make_bold_set(copy, a, W, H, root):
     print("만듦:", l)
     print("만듦:", r)
     n = 2
+    wn = 2  # 물결 모양 번호: 'wave' 를 따로 준 장(나중에 끼운 장)은 세지 않아 기존 장들의 물결이 번호가 밀려도 그대로다
     for name in cfg["ios" if ios else "play"]:
         shot = copy["shots"][name]
         key = "src_ios" if ios else "src"
@@ -1240,6 +1241,8 @@ def make_bold_set(copy, a, W, H, root):
             print("건너뜀(원본 없음):", name)
             continue
         n += 1
+        if "wave" not in shot:
+            wn += 1
         # 아래 잘림: 안드로이드 캡처는 마이크 버튼이 잘라 낸 화면의 맨 아래(약 99%)까지 내려와 있어 화면 끝까지 보이게(-1.2%),
         # 아이폰 캡처는 마이크가 약 95% 위치라 조금(1.2%) 잘려도 된다
         # 아이패드 캡처는 세로가 짧아 폰처럼 다 넣으면 화면이 작아진다 → 아래 12%(빈 달력 줄·마이크 둘레)는 잘려도 된다
@@ -1254,7 +1257,7 @@ def make_bold_set(copy, a, W, H, root):
         else:
             img = crop_src(c, not ios)  # iOS 캡처는 상태 표시줄을 그대로 둔다
         out = os.path.join(a.out, "%s%02d-%s.png" % (a.prefix, n, c["slug"]))
-        make_band(c, img, out, W, H, n)
+        make_band(c, img, out, W, H, shot.get("wave", wn))
         print("만듦:", out)
 
 

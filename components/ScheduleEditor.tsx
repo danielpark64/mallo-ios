@@ -15,6 +15,10 @@ import type { Attachment, ScheduleRecord, TranscriptSegment } from '../lib/stora
 import { holdClipRefs, ocrSupported, pickAttachments, recognizeText, saveClipboardImage } from '../lib/attachments';
 import { makeLinkAttachment, makeTextAttachment, readClipboard } from '../lib/clipImport';
 import { buildImportPreview, type ImportPreview } from '../lib/textImport';
+import { type Repeat, type RepeatKind } from '../lib/repeat';
+import { RepeatButtons, repeatFromKind } from './RepeatChoice';
+import { repeatLabel } from '../lib/repeat';
+import { repeatWeekdayNames } from '../lib/dateUtils';
 import { useVoiceRecorder } from '../lib/useVoiceRecorder';
 import { NO_FILE_NOTICE } from '../lib/voiceCapture';
 import { notifyAudioLost } from '../lib/audioLostNotice';
@@ -47,6 +51,10 @@ export type EditorResult = {
   needsDate?: boolean;
   /** 있는 일정: 날짜·시간·기간을 이 저장에서 바꾸지 않았다(표시 문구를 그대로 둔다) */
   keepWhen?: boolean;
+  /** 반복(lib/repeat.ts). undefined = 바꾸지 않음(새 일정이면 한 번짜리), null = [안 함] 한 번짜리로 */
+  repeat?: Repeat | null;
+  /** 붙여넣기·사진 글자 미리보기에서 바로 [저장]했다 — 말로 저장한 것과 같게 결과 카드('반복할까요?'·'9시로 넣을까요?')를 띄운다 */
+  fromText?: boolean;
 };
 
 /** 새 일정 화면을 열자마자 이 사진의 글자를 읽어 미리보기를 띄운다(상세의 사진 보기에서) */
@@ -120,6 +128,10 @@ export function ScheduleEditor({
     setRemindBefore((cur) => normalizeRemind(cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m]));
   // 기간 일정: 끝나는 날(없으면 하루짜리)
   const [endDate, setEndDate]     = useState<Date | null>(null);
+  // 반복(↻): null = 한 번짜리. 기간 일정(끝나는 날)과는 같이 쓰지 않는다
+  const [repeatKind, setRepeatKind] = useState<RepeatKind | null>(null);
+  // [고쳐서 저장]으로 넘어온 글의 반복(음력 포함) — 같은 종류를 그대로 저장하면 음력이 남는다
+  const importRepeatRef = useRef<Repeat | undefined>(undefined);
   // 화면을 다시 열 때 펼친 달력을 접는다
   const [openNonce, setOpenNonce] = useState(0);
 
@@ -244,6 +256,7 @@ export function ScheduleEditor({
   useEffect(() => {
     if (!visible) return;
     setOpenNonce((n) => n + 1);
+    importRepeatRef.current = undefined;
     setImportPreview(null);
     setPending([]);
     setAppendCapture(null);
@@ -261,7 +274,9 @@ export function ScheduleEditor({
       setExactAlarm(record.exactAlarm !== false);
       setVoiceAlarm(voiceAlarmOn(record));
       setEndDate(null);
+      setRepeatKind(record.repeat?.kind ?? null);
     } else if (prefill) {
+      setRepeatKind(null);
       setContent(prefill.content);
       setDate(new Date(defaultDate));
       setHour(prefill.hour);
@@ -282,6 +297,7 @@ export function ScheduleEditor({
       setExactAlarm(true);
       setVoiceAlarm(defaultVoice);
       setEndDate(null);
+      setRepeatKind(null);
     }
   }, [visible, record, appendMode, prefill]);
 
@@ -320,7 +336,8 @@ export function ScheduleEditor({
     }
     const d = new Date(date);
     d.setHours(hour, minute, 0, 0);
-    if (d.getTime() <= Date.now() && !pastConfirmedRef.current) {
+    // 반복 일정은 지난 첫 회차여도 다음 회차에 울리므로 묻지 않는다
+    if (d.getTime() <= Date.now() && !(repeatKind && !validEnd(d, endDate)) && !pastConfirmedRef.current) {
       Alert.alert(t('지난 시각이에요'), t('이 시각은 이미 지나서 알람이 울리지 않아요. 그대로 저장할까요?'), [
         { text: t('취소'), style: 'cancel' },
         { text: t('그대로 저장'), onPress: () => { pastConfirmedRef.current = true; handleSave(); pastConfirmedRef.current = false; } },
@@ -340,6 +357,8 @@ export function ScheduleEditor({
         : undefined,
       // 붙여넣기·사진에서 미리보기를 [고쳐서 저장]했으면 원문 메모·사진을 함께
       attachments: importAttsRef.current.length ? importAttsRef.current : undefined,
+      // 반복: 고른 것 / 원래 반복이었는데 [안 함]이면 null / 그 밖은 바꾸지 않음
+      repeat: repeatKind && !validEnd(d, endDate) ? repeatFromKind(repeatKind, record?.repeat ?? importRepeatRef.current) : record?.repeat ? null : undefined,
     });
   };
 
@@ -421,8 +440,8 @@ export function ScheduleEditor({
       finishImport({ content: p.content, date: new Date(), hasTime: false, alarmMode, remindBefore: rb, exactAlarm, needsDate: true, attachments: atts });
       return;
     }
-    const res: EditorResult = { content: p.content, date: p.date, hasTime: p.hasTime, endDate: p.endDate ?? null, alarmMode, remindBefore: rb, exactAlarm, attachments: atts };
-    if (p.hasTime && p.date.getTime() <= Date.now()) {
+    const res: EditorResult = { content: p.content, date: p.date, hasTime: p.hasTime, endDate: p.endDate ?? null, alarmMode, remindBefore: rb, exactAlarm, attachments: atts, repeat: p.repeat, fromText: true };
+    if (p.hasTime && p.date.getTime() <= Date.now() && !(p.repeat && !p.endDate)) { // 반복이면 다음 회차에 울린다
       Alert.alert(t('지난 시각이에요'), t('이 시각은 이미 지나서 알람이 울리지 않아요. 그대로 저장할까요?'), [
         { text: t('취소'), style: 'cancel' },
         { text: t('그대로 저장'), onPress: () => finishImport(res) },
@@ -446,6 +465,9 @@ export function ScheduleEditor({
       timeTouchedRef.current = true;
     }
     if (p.remindBefore) setRemindBefore(normalizeRemind(p.remindBefore));
+    // 글에서 잡은 반복은 ↻ 줄에 켜 두고, 음력이면 그 표시도 저장까지 이어 간다
+    importRepeatRef.current = p.date ? p.repeat : undefined;
+    setRepeatKind(p.date ? p.repeat?.kind ?? null : null);
     setImportPreview(null);
   };
   const cancelImport = () => discardImport();
@@ -538,6 +560,14 @@ export function ScheduleEditor({
                 onExact={setExactAlarm}
                 voice={showVoiceChip ? { value: voiceAlarm, onChange: setVoiceAlarm } : null}
               />
+            </View>
+          )}
+
+          {/* ↻ 반복 [매년][매월][매주][안 함] — 매월은 그 날짜, 매주는 그 요일. 기간 일정이면 숨긴다 */}
+          {!appendMode && !kbOpen && !validEnd(date, endDate) && (
+            <View style={styles.section}>
+              <Text style={styles.label}>{t('↻ 반복')}</Text>
+              <RepeatButtons value={repeatKind} onChange={setRepeatKind} offText="안 함" testID="editor-repeat" />
             </View>
           )}
 
@@ -640,6 +670,12 @@ export function ScheduleEditor({
             <Text style={styles.importTitle}>{t('이 내용으로 저장할까요?')}</Text>
             <Text style={styles.label}>{t('날짜')}</Text>
             <Text style={styles.importWhen}>{importPreview.date ? importPreview.display : t('날짜 미정')}</Text>
+            {/* 글에서 잡은 반복 — 말로 넣은 것과 같게 '↻ 매월 25일'·'↻ 매년 음력 3월 21일 (양력 …)' */}
+            {importPreview.date && importPreview.repeat ? (
+              <Text style={styles.importRepeat} testID="import-repeat">
+                {`↻ ${repeatLabel({ scheduleAt: importPreview.date.getTime(), repeat: importPreview.repeat }, t, { withSolar: true, weekdays: repeatWeekdayNames() })}`}
+              </Text>
+            ) : null}
             {!importPreview.date && (
               <Text style={styles.importHint}>{t('날짜를 못 찾았어요. 날짜 미정으로 저장하고 나중에 정할 수 있어요.')}</Text>
             )}
@@ -688,6 +724,7 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   importCard: { backgroundColor: C.bg, borderRadius: 16, padding: 18, maxHeight: '88%' },
   importTitle: { color: C.text, fontSize: 17, fontWeight: '700' },
   importWhen: { color: C.text, fontSize: 18, fontWeight: '700' },
+  importRepeat: { color: C.accent, fontSize: 14, fontWeight: '700', marginTop: 4 },
   importContent: { color: C.text, fontSize: 16 },
   importSource: { maxHeight: 130, borderRadius: 10, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface, padding: 10 },
   importSourceText: { color: C.textSub, fontSize: 13, lineHeight: 19 },

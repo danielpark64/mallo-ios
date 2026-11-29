@@ -124,3 +124,20 @@ describe('보조 줄 높이', () => {
     expect(Math.floor((h - m.numH - m.subH - 4) / m.laneH)).toBe(Math.floor((m.cellH - m.numH - 4) / m.laneH));
   });
 });
+
+describe('달 칸 번호(저장한 일정의 달로 옮기기)', () => {
+  const { monthListIndex } = require('../calendarKit/monthLayout');
+  const base = new Date(2026, 10, 29); // 2026-11-29, 앞 24달 · 뒤 36달 = 61칸
+  test('오늘 달은 24번, 2024년 11월이 0번', () => {
+    expect(monthListIndex(base, 2026, 10, 24, 61)).toBe(24);
+    expect(monthListIndex(base, 2024, 10, 24, 61)).toBe(0);
+  });
+  test('음력 생일 첫 회차 2027-04는 29번(맨 앞 0번이 아님)', () => {
+    expect(monthListIndex(base, 2027, 3, 24, 61)).toBe(29);
+  });
+  test('범위 밖(앞 25달·뒤 37달)은 null → 보던 달 그대로', () => {
+    expect(monthListIndex(base, 2024, 9, 24, 61)).toBeNull();
+    expect(monthListIndex(base, 2029, 10, 24, 61)).toBe(60);
+    expect(monthListIndex(base, 2029, 11, 24, 61)).toBeNull();
+  });
+});

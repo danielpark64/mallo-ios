@@ -8,6 +8,7 @@
 //   열 때는 상대가 넣어 준 파일(inbox)만 읽는다. 직접 가져오기(pull)는 처음 한 번·상대가 옛 버전일 때만(실행당 1번).
 // 형식·교대알람 쪽 작업: docs/shift-share-protocol.md
 import { requireOptionalNativeModule } from 'expo-modules-core';
+import { withNextOccurrence } from './repeat';
 import { parseShiftBody, type ShiftData } from './shiftImport';
 import type { ScheduleRecord } from './storage';
 
@@ -78,7 +79,8 @@ export function publishOwnShare(records: ScheduleRecord[], shareOn: boolean) {
       native.writeOwn('config', JSON.stringify({ share: shareOn, push: 1, t: Date.now() }));
       lastShare = shareOn;
     }
-    const events = buildEventsPayload(records);
+    // 반복 일정은 가까운 다음 회차 한 번으로(위젯과 같게 — 교대알람은 세이람 반복을 모른다)
+    const events = buildEventsPayload(withNextOccurrence(records));
     // 시각(t)만 다른 같은 내용은 다시 쓰지 않는다
     const body = events.replace(/"t":\d+,/, '');
     if (body === lastEvents) return;

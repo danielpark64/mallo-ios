@@ -129,3 +129,12 @@ export function monthIndexAt(offsets: number[], y: number): number {
   }
   return lo;
 }
+
+/**
+ * 달력 목록에서 (y, m) 달의 칸 번호. base 달이 before번 칸이고 앞뒤로 모두 count칸.
+ * 범위 밖이면 null — 맨 앞(0번)으로 튀지 않게 부르는 쪽이 보던 달에 그대로 둔다.
+ */
+export function monthListIndex(base: Date, y: number, m: number, before: number, count: number): number | null {
+  const i = (y - base.getFullYear()) * 12 + (m - base.getMonth()) + before;
+  return i >= 0 && i < count ? i : null;
+}

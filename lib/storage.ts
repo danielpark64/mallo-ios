@@ -1,6 +1,7 @@
 // ─── 일정 영구 저장 (expo-file-system JSON) ──────────────────────────────────
 import { Directory, File, Paths } from 'expo-file-system';
 import { CLIP_FILE_RE, clipRefsInUse, orphanClipNames } from './attachments';
+import type { Repeat } from './repeat';
 
 export type TranscriptSegment = {
   segment: string;          // 세그먼트(단어/구절) 텍스트
@@ -48,6 +49,8 @@ export type ScheduleRecord = {
   carriedFrom?: string;   // 바뀌었어요·덜 했어요로 다시 잡은 일정이면 원래 일정 id
   attachments?: Attachment[]; // 붙인 사진·파일 — 원본은 복사하지 않고 위치만 (lib/attachments.ts)
   received?: ReceivedInfo; // 다른 사람이 "일정 보내기"로 보낸 일정이면 보낸 사람 표시 (lib/sendSchedule.ts)
+  repeat?: Repeat;        // 반복(매년·매월·매주). 기준 날짜·시간은 scheduleAt(첫 회차). 없으면 한 번짜리 (lib/repeat.ts)
+  repeatSkips?: string[]; // 반복 일정에서 "이번만 건너뛰기"한 회차(YYYY-MM-DD)
   createdAt: number;      // 생성 시각(epoch ms)
 };
 
