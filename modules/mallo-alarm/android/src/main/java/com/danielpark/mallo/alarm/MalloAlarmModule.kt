@@ -80,9 +80,12 @@ class MalloAlarmModule : Module() {
         }
 
         Function("cancelByRecordId") { recordId: String ->
-            if (AlarmService.currentRinging?.recordId == recordId) AlarmService.stop(context, recordId)
+            // 반복 일정 전체("id")를 지우면 지금 울리는 회차("id@날짜")도 멈춘다(정확히 같은 id일 때만 보던 것을 넓힘, 1.2.7)
+            val ringing = AlarmService.currentRinging?.recordId
+            if (ringing != null && (ringing == recordId || (!recordId.contains('#') && ringing.startsWith("$recordId@")))) AlarmService.stop(context, ringing)
             else AlarmService.clearStaleAlert(context, recordId)   // 울림이 끝난 뒤 남은 알람 알림(7002)·Expo 표시 알림 정리
             AlarmScheduling.cancelByRecordId(context, recordId)
+            AlarmService.releaseGapIfGone(recordId)   // 슬롯 사이에 지웠으면 붙잡아 둔 서비스 알림·오버레이를 바로 내린다(1.2.7)
         }
 
         Function("cancelAll") {

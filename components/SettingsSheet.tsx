@@ -230,7 +230,7 @@ export function SettingsSheet({
                     style={s.rowBetween}
                     onPress={() => { if (!overlayOk) requestOverlayPermission(); }}
                     activeOpacity={overlayOk ? 1 : 0.7}
-                    accessibilityLabel="알람 화면 항상 띄우기"
+                    accessibilityLabel={t('알람 화면 항상 띄우기')}
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={s.rowTitle}>{t('알람 화면 항상 띄우기')}</Text>
@@ -249,7 +249,7 @@ export function SettingsSheet({
                         style={s.rowBetween}
                         onPress={() => { if (!fsiOk) openFullScreenIntentSettings(); }}
                         activeOpacity={fsiOk ? 1 : 0.7}
-                        accessibilityLabel="잠금 화면에 알람 띄우기"
+                        accessibilityLabel={t('잠금 화면에 알람 띄우기')}
                       >
                         <View style={{ flex: 1 }}>
                           <Text style={s.rowTitle}>{t('잠금 화면에 알람 띄우기')}</Text>
@@ -268,7 +268,7 @@ export function SettingsSheet({
                     style={s.rowBetween}
                     onPress={() => { if (!batteryOk) openBatteryOptimizationSettings(); }}
                     activeOpacity={batteryOk ? 1 : 0.7}
-                    accessibilityLabel="배터리 최적화 제외"
+                    accessibilityLabel={t('배터리 최적화 제외')}
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={s.rowTitle}>{t('배터리 최적화 제외')}</Text>
@@ -292,7 +292,7 @@ export function SettingsSheet({
                       openAlarmKitPermission().then(() => setAkAuth(alarmKitAuthState())).catch(() => {});
                     }}
                     activeOpacity={akAuth === 'authorized' ? 1 : 0.7}
-                    accessibilityLabel="시계 앱처럼 울리기"
+                    accessibilityLabel={t('시계 앱처럼 울리기')}
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={s.rowTitle}>{t('시계 앱처럼 울리기')}</Text>
@@ -348,7 +348,7 @@ export function SettingsSheet({
 
             <Text style={s.sectionLabel}>{t('데이터')}</Text>
             <View style={s.card}>
-              <TouchableOpacity style={s.rowBetween} onPress={() => setBackupOpen(true)} activeOpacity={0.7} accessibilityLabel="백업 · 폰 옮기기">
+              <TouchableOpacity style={s.rowBetween} onPress={() => setBackupOpen(true)} activeOpacity={0.7} accessibilityLabel={t('백업 · 폰 옮기기')}>
                 <View style={{ flex: 1 }}>
                   <Text style={s.rowTitle}>{t('백업 · 폰 옮기기')}</Text>
                   <Text style={s.rowSub}>{t('일정 {n}건 · 녹음 있는 일정 {a}건', { n: records.length, a: withAudio })}</Text>
@@ -372,7 +372,7 @@ export function SettingsSheet({
 
             <Text style={s.sectionLabel}>{t('도움말')}</Text>
             <View style={s.card}>
-              <TouchableOpacity style={s.rowBetween} onPress={() => setHelpOpen(true)} activeOpacity={0.7} accessibilityLabel="사용설명서">
+              <TouchableOpacity style={s.rowBetween} onPress={() => setHelpOpen(true)} activeOpacity={0.7} accessibilityLabel={t('사용설명서')}>
                 <View style={{ flex: 1 }}>
                   <Text style={s.rowTitle}>{t('사용설명서')}</Text>
                   <Text style={s.rowSub}>{t('말하는 요령, 달력·찾기, 구간 재생, 알람, 백업')}</Text>

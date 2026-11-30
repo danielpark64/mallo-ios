@@ -65,6 +65,14 @@ class AlarmService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private val handler = Handler(Looper.getMainLooper())
     private var autoStop: Runnable? = null
+    /** 슬롯 사이에 붙잡아 둔 서비스 알림을, 다음 슬롯이 안 오면 내리는 지연(1.2.7) */
+    private var gapEnd: Runnable? = null
+    /** 슬롯 사이에 붙잡아 둔 일정(묶음 기준 = 미리 알림 id#preN도 본 일정 id로). 앱에서 그 일정을 지우면 바로 내린다(recheckGap) */
+    private var gapBase: String? = null
+    /** 붙잡기 직전에 울린 슬롯의 일정 id(지워서 내릴 때 늦게 온 울림을 버리려고 markStopped에 쓴다) */
+    private var gapRecordId: String? = null
+    /** 마지막 시작 번호 — gapEnd가 그 뒤에 들어온 시작 요청(다음 슬롯)을 끊지 않게 stopSelf(id)로 멈춘다 */
+    private var lastStartId = 0
     private var fade: Runnable? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var coverRelaunch: Runnable? = null
@@ -80,6 +88,7 @@ class AlarmService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val recordId = intent?.getStringExtra(AlarmScheduling.EXTRA_RECORD_ID) ?: ""
         val title = intent?.getStringExtra(AlarmScheduling.EXTRA_TITLE) ?: AlarmLabels.app(this)
         val body = intent?.getStringExtra(AlarmScheduling.EXTRA_BODY) ?: ""
@@ -97,14 +106,14 @@ class AlarmService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 val rid = recordId.ifEmpty { currentRinging?.recordId ?: "" }
-                stopEverything(rid)
+                stopEverything(rid, startId)
                 emit("malloAlarmStopped", rid)
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE -> {
                 val info = currentRinging
                 val rid = recordId.ifEmpty { info?.recordId ?: "" }
-                stopEverything(rid)
+                stopEverything(rid, startId)
                 scheduleSnooze(rid, title.ifEmpty { info?.title ?: AlarmLabels.app(this) }, body.ifEmpty { info?.body ?: "" }, soundOn, vibOn, tone, meta)
                 emit("malloAlarmSnoozed", rid)
                 return START_NOT_STICKY
@@ -112,20 +121,60 @@ class AlarmService : Service() {
         }
 
         // ACTION_RING (기본)
+        // 끈 뒤에 늦게 도착한 울림은 울리지 않는다(1.2.7) — 울린 지 약 60초에 알림 [알람 끄기]를 누르면 +1분 슬롯이
+        // 이미 발화해(AlarmReceiver가 서비스를 시작한 뒤) 끄기가 먼저 처리되고 울림이 뒤따라 와서 다시 울렸다.
+        val triggerAt = intent?.getLongExtra(AlarmScheduling.EXTRA_TRIGGER_AT, 0L) ?: 0L
+        if (isStaleRing(recordId, triggerAt, System.currentTimeMillis())) {
+            // startForegroundService로 왔으므로 startForeground는 반드시 불러야 한다(안 부르면 시스템이 앱을 죽인다)
+            val cur = currentRinging
+            val held = lastServiceNotif
+            if (cur != null || gapEnd != null) {
+                // 다른 일정이 울리는 중이거나 슬롯 사이에 붙잡아 둔 중 — 지금 서비스 알림을 그대로 다시 올리고 아무것도 바꾸지 않는다
+                startForegroundCompat(held ?: buildServiceNotification(recordId, title, body, soundOn, vibOn, tone))
+            } else {
+                startForegroundCompat(buildServiceNotification(recordId, title, body, soundOn, vibOn, tone))
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
         stopRinging()
+        gapEnd?.let { handler.removeCallbacks(it) }
+        gapEnd = null
+        gapBase = null
         ringMeta = meta
         currentRinging = RingingInfo(recordId, title, body, soundOn, vibOn, tone, meta)
-        val notif = buildServiceNotification(recordId, title, body, soundOn, vibOn, tone)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIFICATION_ID, notif)
-        }
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // 같은 일정의 다음 슬롯(+1/+2분)인데 앞 슬롯 알림이 아직 떠 있으면 처음 울린 시각(when)을 그대로 두고 그 자리에서 조용히 고친다(1.2.7).
+        // 폰을 쓰는 중(화면 켜짐·잠금 풀림)에만 그렇게 한다 — 그때 알림 줄에서 [알람 끄기]를 누를 수 있기 때문이다. One UI는 "다시 알리는" 알림을
+        // 다시 그리거나 맨 위로 올려 누르던 버튼이 밀린다(11-30 32 녹화: 7002를 다시 알리면 펼친 모양이 접히며 버튼이 약 60px 올라감,
+        // 워치용 알림을 따로 올리면 시각을 앞당겨도 맨 위에 끼어듦 — 둘 다 그 순간 누른 자리가 본문이 됨).
+        // 화면이 꺼졌거나 잠겨 있으면 알림 줄을 누를 일이 없으므로 예전처럼 새 시각으로 다시 알린다 → 주머니·책상 위 폰이면 워치가 슬롯마다 다시 진동하고,
+        // 잠금 화면에서는 전체 화면 알림이 울림 화면을 다시 띄운다. "다른 앱 위에 표시"가 꺼져 있어도 예전처럼 다시 알린다(헤드업·전체 화면 알림이 유일한 길).
+        // 같은 시리즈인지는 시각으로도 본다 — 지난주에 남은 같은 반복 일정의 알림이 있어도 이번 울림은 새로 알린다.
+        // 같은 일정 묶음이면(미리 알림 id#preN 바로 뒤의 본 알람 id 포함) 이어지는 것으로 본다 — 미리 알림 1분 뒤 본 알람도 밀리지 않게.
+        val now = System.currentTimeMillis()
+        val prev = activeAlert(nm, recordId)?.takeIf { now - it.`when` in 0 until SERIES_SPAN_MS }
+        val prevWhen = prev?.`when`
+        // 잠겨 있으면 예전처럼 다시 알린다 — 조용히 고치면 전체 화면 알림이 다시 안 떠, 직접 띄우기가 막힌 기기(Android 15+ 등)에서
+        // 잠금 화면 위 울림 화면이 빠질 수 있다(알람-맨앞). 잠금 화면에서는 알림 줄을 끌어내려 누르는 일이 거의 없다.
+        val locked = try { (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked } catch (_: Exception) { true }
+        val keepWhen = prevWhen != null && canDrawOverlays() && !locked && isScreenOn()
+        val whenMs = if (keepWhen) prevWhen!! else now
+        // 서비스 알림(7001)도 같은 시각으로 — 슬롯 사이에 붙잡아 둔 7001을 제자리에서 고친다(아래 autoStop 참고)
+        startForegroundCompat(buildServiceNotification(recordId, title, body, soundOn, vibOn, tone, whenMs))
         // 사용자가 보는 알람 알림(워치로 브릿지되는 쪽). 알림 권한이 없으면 조용히 실패한다.
-        try {
-            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(ALERT_ID, buildAlertNotification(recordId, title, body, soundOn, vibOn, tone))
-        } catch (e: Exception) { e.printStackTrace() }
+        // 조용히 고칠 슬롯인데 떠 있는 7002가 이 일정·같은 글이면 아예 다시 올리지 않는다(1.2.7) — 조용한 갱신도 알림 줄의 그 줄을 다시 그려,
+        // 그 순간(약 0.1초) 누른 [알람 끄기]가 버려졌다(11-30 노트 로그: 갱신 40ms 뒤 누름이 아무 동작 없음). 미리 알림 → 본 알람처럼 글이 바뀌면 고친다.
+        val sameAlert = keepWhen && prev != null &&
+            prev.extras?.getString(AlarmScheduling.EXTRA_RECORD_ID) == recordId &&
+            prev.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title &&
+            prev.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == body
+        if (!sameAlert) {
+            try {
+                nm.notify(ALERT_ID, buildAlertNotification(recordId, title, body, soundOn, vibOn, tone, keepWhen, whenMs))
+            } catch (e: Exception) { e.printStackTrace() }
+        }
         acquireWakeLock()
         startRinging(soundOn, vibOn, recordId, tone)
         emit("malloAlarmRinging", recordId)
@@ -135,13 +184,31 @@ class AlarmService : Service() {
         autoStop = Runnable {
             // 이 슬롯은 그만 울리되 알람 알림(ALERT_ID)은 남긴다 — 다음 슬롯이 1분 뒤 이어 울리고,
             // 그 사이에도 사용자가 끄기/5분 후를 누를 수 있다.
+            // 같은 일정의 다음 슬롯이 곧 오면 서비스 알림(7001)과 1px 오버레이를 내리지 않고 붙잡아 둔다(1.2.7, 32에서 재현).
+            // 예전엔 50초에 내렸다가 60초에 새로 올려, 7001과 시스템의 "다른 앱 위에 표시 중" 알림이 알람 알림(7002) 위에 끼어들며
+            // 7002를 아래로 밀었다 — 그 순간 [알람 끄기]를 누르던 손가락 밑이 7002 본문이 되어 앱(울림 화면)이 열리고 알람은 계속 울렸다.
+            // 다음 슬롯이 안 오면(취소됨) gapEnd가 정리한다 — 한 번 걸어 두는 지연일 뿐 폴링이 아니다.
+            // 같은 일정 묶음 기준 — 미리 알림(id#preN)이 끝나고 곧 본 알람(id)이 오는 경우도 붙잡는다
+            val t = System.currentTimeMillis()
+            val next = nextInGroup(recordId, t)
             stopRinging()
             releaseWakeLock()
             currentRinging = null
-            cancelCoverWork()
+            cancelCoverWork(keepOverlay = next != null)
             AlarmRingActivity.finishIfShowing()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (next != null) {
+                gapBase = AlarmScheduling.baseRecordId(recordId)
+                gapRecordId = recordId
+                gapEnd = Runnable {
+                    gapEnd = null
+                    gapBase = null
+                    if (currentRinging == null) { removeBalOverlay(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(lastStartId) }
+                }.also { handler.postDelayed(it, next - t + GAP_GRACE_MS) }
+            } else {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                // 번호로 멈춘다 — 같은 순간 다른 일정의 울림 요청이 줄에 있으면 그 요청이 startForeground를 부르기 전에 끝나지 않게
+                stopSelf(lastStartId)
+            }
         }.also { handler.postDelayed(it, RING_MAX_MS) }
         return START_NOT_STICKY
     }
@@ -159,7 +226,7 @@ class AlarmService : Service() {
      * (= 접혀 있지 않음) 기본 화면에 띄운다. 디스플레이가 하나뿐인 일반 폰은 기다리지 않는다.
      */
     private fun showRingScreen(recordId: String, title: String, body: String, soundOn: Boolean, vibOn: Boolean, tone: String) {
-        cancelCoverWork()
+        cancelCoverWork(keepOverlay = true) // 슬롯 사이에 붙잡아 둔 오버레이는 그대로 쓴다(떼었다 붙이면 시스템 알림이 다시 생겨 알림 줄이 밀림)
         val dm = try { getSystemService(Context.DISPLAY_SERVICE) as DisplayManager } catch (_: Exception) { null }
         var launched = false
 
@@ -315,10 +382,12 @@ class AlarmService : Service() {
         mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE
     } catch (_: Exception) { false }
 
-    private fun cancelCoverWork() {
+    /** keepOverlay: 슬롯 사이에는 1px 오버레이를 떼지 않는다(1.2.7) — 떼었다 붙이면 시스템의 "다른 앱 위에 표시 중" 알림이
+     *  사라졌다 맨 위에 다시 생기며 알람 알림(7002)을 아래로 밀어, 그 순간 누른 [알람 끄기]가 7002 본문을 눌렀다(32에서 재현). */
+    private fun cancelCoverWork(keepOverlay: Boolean = false) {
         keepFront?.let { handler.removeCallbacks(it) }
         keepFront = null
-        removeBalOverlay()
+        if (!keepOverlay) removeBalOverlay()
         coverRelaunch?.let { handler.removeCallbacks(it) }
         coverRelaunch = null
         displayListener?.let { l ->
@@ -327,7 +396,60 @@ class AlarmService : Service() {
         displayListener = null
     }
 
-    private fun stopEverything(recordId: String) {
+    /** 마지막으로 올린 서비스 알림(버린 울림이 지금 알림을 그대로 다시 올릴 때 쓴다) */
+    private var lastServiceNotif: Notification? = null
+
+    private fun startForegroundCompat(notif: Notification) {
+        lastServiceNotif = notif
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIFICATION_ID, notif)
+        }
+    }
+
+    /** 지금 떠 있는 알람 알림(7002)이 이 일정 묶음의 것이면(미리 알림 id#preN ↔ 본 알람 id 포함) 그 알림, 아니면 null */
+    private fun activeAlert(nm: NotificationManager, recordId: String): Notification? {
+        if (recordId.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+        val base = AlarmScheduling.baseRecordId(recordId)
+        return try {
+            nm.activeNotifications.firstOrNull {
+                it.id == ALERT_ID && it.notification.extras?.getString(AlarmScheduling.EXTRA_RECORD_ID)?.let { r -> AlarmScheduling.baseRecordId(r) } == base
+            }?.notification
+        } catch (_: Exception) { null }
+    }
+
+    /** 이 일정 묶음(본 알람·미리 알림·스누즈)의 다음 슬롯이 [t, t+GAP_HOLD_MS] 안에 있으면 그 시각 */
+    private fun nextInGroup(recordId: String, t: Long): Long? {
+        if (recordId.isEmpty()) return null
+        val base = AlarmScheduling.baseRecordId(recordId)
+        return AlarmStore.all(this)
+            .filter { AlarmScheduling.baseRecordId(it.recordId) == base }
+            .map { it.triggerAtMs }.filter { it in t..(t + GAP_HOLD_MS) }.minOrNull()
+    }
+
+    /**
+     * 슬롯 사이에 붙잡아 둔 서비스 알림(7001)·오버레이를, 그 일정의 다음 슬롯이 더는 없으면 바로 내린다(1.2.7).
+     * 앱에서 일정을 지우면(cancelAlarmGroup → cancelByRecordId) 불린다 — 예전엔 gapEnd(다음 슬롯 시각 + 15초)까지 최대 25초 남았다.
+     * 원장 기준으로 다시 보므로 미리 알림만 지우고 본 알람은 남은 경우 등은 그대로 붙잡는다.
+     */
+    private fun recheckGap(recordId: String) {
+        val g = gapEnd ?: return
+        val base = gapBase ?: return
+        if (currentRinging != null || !AlarmScheduling.coversRecord(recordId, base)) return
+        if (nextInGroup(base, System.currentTimeMillis()) != null) return
+        // 지우는 순간 다음 슬롯이 이미 발화해 울림 요청이 줄에 있으면(원장에서는 이미 빠짐) 그 울림을 버리게 끈 것으로 적는다
+        gapRecordId?.let { markStopped(it) }
+        markStopped(base)
+        handler.removeCallbacks(g)
+        g.run()
+    }
+
+    private fun stopEverything(recordId: String, startId: Int) {
+        markStopped(recordId)
+        gapEnd?.let { handler.removeCallbacks(it) }
+        gapEnd = null
+        gapBase = null
         autoStop?.let { handler.removeCallbacks(it) }
         autoStop = null
         stopRinging()
@@ -344,7 +466,9 @@ class AlarmService : Service() {
             cancel(NOTIFICATION_ID)
             cancel(ALERT_ID)
         }
-        stopSelf()
+        // 시작 번호로 멈춘다(1.2.7) — 끄기를 처리하는 사이 +1분 울림 요청이 이미 줄에 들어와 있으면, 그 요청이 startForeground를
+        // 부르기 전에 서비스가 끝나 "startForeground 미호출"로 앱이 죽을 수 있다. 그 울림은 isStaleRing이 걸러 내고 스스로 끝낸다.
+        stopSelf(startId)
     }
 
     // 스누즈는 원장(AlarmStore)에 넣는다 — 재부팅 뒤에도 살아야 하고, 끄기/재동기화 때 recordId로 함께 정리된다.
@@ -621,9 +745,10 @@ class AlarmService : Service() {
         )
 
     /** 포그라운드 서비스가 요구하는 상시 알림 — 조용한 채널, 워치로는 보내지 않는다 */
-    private fun buildServiceNotification(recordId: String, title: String, body: String, soundOn: Boolean, vibOn: Boolean, tone: String): Notification {
+    private fun buildServiceNotification(recordId: String, title: String, body: String, soundOn: Boolean, vibOn: Boolean, tone: String, whenMs: Long = System.currentTimeMillis()): Notification {
         val stopPi = servicePi(10, ACTION_STOP, recordId, title, body, soundOn, vibOn, tone)
-        // 누르면 울림 화면(끄기·5분 후)으로 바로 간다 — 이 알림은 울리는 동안에만 있으므로 언제 눌러도 울림 화면이 맞다
+        // 누르면 울림 화면(끄기·5분 후)으로 바로 간다. 슬롯 사이에 붙잡아 둔 동안(1.2.7)에도 떠 있어 그때 누르면
+        // 울리지 않는 울림 화면이 열린다 — 거기서 끄기를 누르면 ACTION_STOP으로 남은 슬롯까지 정리되므로 그대로 둔다
         val ringPi = PendingIntent.getActivity(
             this, 14,
             AlarmRingActivity.intent(this, recordId, title, body, soundOn, vibOn, tone, ringMeta),
@@ -636,6 +761,7 @@ class AlarmService : Service() {
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, AlarmLabels.stop(this), stopPi)
             .setOngoing(true)
+            .setWhen(whenMs)
             .setLocalOnly(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -648,7 +774,7 @@ class AlarmService : Service() {
      * 사용자가 보는 알람 알림. 상시(ongoing)가 아니므로 Wear OS 워치로 브릿지된다.
      * 워치/폰에서 "끄기"·"5분 후"를 누르거나 알림을 닫으면(스와이프) 이 서비스의 STOP/SNOOZE로 들어온다.
      */
-    private fun buildAlertNotification(recordId: String, title: String, body: String, soundOn: Boolean, vibOn: Boolean, tone: String): Notification {
+    private fun buildAlertNotification(recordId: String, title: String, body: String, soundOn: Boolean, vibOn: Boolean, tone: String, quiet: Boolean, whenMs: Long): Notification {
         val stopPi = servicePi(10, ACTION_STOP, recordId, title, body, soundOn, vibOn, tone)
         val snoozePi = servicePi(11, ACTION_SNOOZE, recordId, title, body, soundOn, vibOn, tone)
         // 알림을 누르면 앱을 열고 이 일정 ID를 넘긴다(앱이 그 일정 상세 화면을 연다 — MalloAlarmModule.consumeOpenRecordId).
@@ -672,8 +798,11 @@ class AlarmService : Service() {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setWhen(System.currentTimeMillis())
+            // 같은 일정의 다음 슬롯이면 처음 울린 시각을 그대로 — 알림 줄 순서가 바뀌지 않게(1.2.7)
+            .setWhen(whenMs)
             .setShowWhen(true)
+            // 폰을 쓰는 중 같은 시리즈의 다음 슬롯은 조용히 고친다 — 다시 알리면 One UI가 알림 모양을 다시 그려 버튼이 밀린다(위 onStartCommand 참고)
+            .setOnlyAlertOnce(quiet)
             // 어느 일정의 알림인지 적어 둔다 — 울림이 끝난 뒤 그 일정을 끄면 이 알림만 골라 지운다(clearStaleAlert)
             .addExtras(android.os.Bundle().apply { putString(AlarmScheduling.EXTRA_RECORD_ID, recordId) })
         // "다른 앱 위에 표시"가 허용돼 있으면 showRingScreen이 디스플레이를 지정해 직접 띄운다. 그때 fullScreenIntent까지
@@ -700,6 +829,7 @@ class AlarmService : Service() {
     override fun onDestroy() {
         if (instance === this) instance = null
         autoStop?.let { handler.removeCallbacks(it) }
+        gapEnd?.let { handler.removeCallbacks(it) }
         cancelCoverWork()
         stopRinging()
         releaseWakeLock()
@@ -718,6 +848,43 @@ class AlarmService : Service() {
         /** 울리는 중이고 "다른 앱 위에 표시"가 이제 켜져 있으면 이 슬롯에 keepFront를 붙인다(아니면 아무것도 안 함) */
         fun refreshKeepFront() {
             Handler(Looper.getMainLooper()).post { instance?.ensureKeepFront() }
+        }
+
+        /** 일정을 지운 뒤(원장 정리 후) 부른다 — 슬롯 사이에 붙잡아 둔 7001·오버레이를 다음 슬롯이 없으면 바로 내린다 */
+        fun releaseGapIfGone(recordId: String) {
+            if (recordId.isEmpty()) return
+            Handler(Looper.getMainLooper()).post { instance?.recheckGap(recordId) }
+        }
+
+        /**
+         * 끈(또는 5분 후로 미룬) 일정 → 그 시각(1.2.7). 끄기와 +1분 슬롯 발화가 겹치면 AlarmReceiver가 이미 서비스를 시작한
+         * 울림이 끄기 뒤에 도착한다 — 그 울림은 끈 시리즈의 것이니 버린다. 메인 스레드에서만 읽고 쓴다(onStartCommand).
+         */
+        private val stoppedAt = HashMap<String, Long>()
+        /** 슬롯 시각이 끈 시각 + 이 값 이하면 끈 시리즈의 울림(발화와 전달 사이 지연 여유) */
+        private const val STALE_MARGIN_MS = 2_000L
+        /** 슬롯 시각을 모르는 옛 예약(1.2.6 이전에 걸린 것): 끈 뒤 이 시간 안에 온 같은 일정의 울림은 버린다 */
+        private const val STALE_WINDOW_MS = 15_000L
+        private const val STOPPED_KEEP_MS = 10 * 60_000L
+        /** 한 시리즈(정각·+1분·+2분)가 걸치는 시간 — 첫 알림 시각에서 이 안이면 같은 시리즈의 다음 슬롯 */
+        private const val SERIES_SPAN_MS = 4 * 60_000L
+        /** 울림이 끝난 뒤 이 안에 같은 일정의 다음 슬롯이 있으면 서비스 알림을 붙잡아 둔다(슬롯 사이 10초) */
+        private const val GAP_HOLD_MS = 30_000L
+        /** 다음 슬롯 시각에서 이만큼 지나도 안 오면 붙잡아 둔 서비스 알림을 내린다 */
+        private const val GAP_GRACE_MS = 15_000L
+
+        private fun markStopped(recordId: String) {
+            if (recordId.isEmpty()) return
+            val now = System.currentTimeMillis()
+            stoppedAt.entries.removeAll { now - it.value > STOPPED_KEEP_MS }
+            stoppedAt[recordId] = now
+        }
+
+        /** 끈 뒤에 늦게 도착한 같은 일정의 울림인지. 끈 뒤에 새로 건 것(5분 후 다시·시간 변경)은 슬롯 시각이 더 뒤라 울린다 */
+        fun isStaleRing(recordId: String, triggerAtMs: Long, nowMs: Long): Boolean {
+            if (recordId.isEmpty()) return false
+            val at = stoppedAt[recordId] ?: return false
+            return if (triggerAtMs > 0L) triggerAtMs <= at + STALE_MARGIN_MS else nowMs - at in 0 until STALE_WINDOW_MS
         }
 
         private const val LEGACY_CHANNEL_ID = "mallo_alarm_ring"

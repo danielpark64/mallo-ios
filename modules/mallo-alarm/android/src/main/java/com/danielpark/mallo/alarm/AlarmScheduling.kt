@@ -26,6 +26,8 @@ object AlarmScheduling {
     const val EXTRA_VIB_ON = "vibOn"
     /** 알람 소리 id(AlarmTones). 없으면 기본 소리 */
     const val EXTRA_TONE = "tone"
+    /** 이 슬롯이 울리기로 한 시각(ms, 1.2.7). 끈 뒤에 늦게 도착한 울림(끄기와 +1분이 겹침)을 알아보는 데 쓴다 — AlarmService.isStaleRing */
+    const val EXTRA_TRIGGER_AT = "triggerAtMs"
 
     fun buildAlarmIntent(context: Context, e: AlarmStore.Entry): Intent =
         Intent(context, AlarmReceiver::class.java).apply {
@@ -36,6 +38,7 @@ object AlarmScheduling {
             putExtra(EXTRA_SOUND_ON, e.soundOn)
             putExtra(EXTRA_VIB_ON, e.vibOn)
             putExtra(EXTRA_TONE, e.tone)
+            putExtra(EXTRA_TRIGGER_AT, e.triggerAtMs)
             e.meta.putTo(this) // 울림 카드용 일정 시각·몇 분 전(1.2.3)
         }
 
@@ -162,4 +165,12 @@ object AlarmScheduling {
     /** "id#pre30" → "id" */
     fun baseRecordId(recordId: String): String = recordId.substringBefore('#')
     fun isPreRecordId(recordId: String): Boolean = recordId.contains("#pre")
+    /**
+     * 지우는 일정 id(cancelId)가 이 묶음(base, 반복 회차면 "id@YYYYMMDD")을 덮는지 — 같은 묶음이거나, 반복 일정 전체("id")를 지우면 그 회차("id@날짜")도.
+     * 반복 일정을 지우면 App이 기준 id로 cancelAlarmGroup을 부르므로 회차 id와 정확히 같지 않다(1.2.7 alarm-logic W1).
+     */
+    fun coversRecord(cancelId: String, base: String): Boolean {
+        val c = baseRecordId(cancelId)
+        return c == base || base.startsWith("$c@")
+    }
 }
