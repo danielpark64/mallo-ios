@@ -49,6 +49,7 @@ import {
 import {
   deleteAudio,
   cleanupOrphanClips,
+  cleanupRecordingTemps,
   loadRecords,
   persistAudio,
   saveRecords,
@@ -92,6 +93,7 @@ import { FilterSheet } from './components/FilterSheet';
 import { SettingsSheet } from './components/SettingsSheet';
 import { MicIcon } from './components/MicIcon';
 import { PromoBanner } from './components/PromoBanner';
+import { MicStuck, useMicStuck } from './components/MicStuck';
 import { Waveform, formatDuration } from './components/Waveform';
 import { ScheduleCard } from './components/ScheduleCard';
 import { MiniMonthSheet } from './components/MiniMonthSheet';
@@ -509,6 +511,8 @@ function AppInner() {
   });
 
   const [showRecorder, setShowRecorder] = useState(false);
+  // '준비 중…'(인식기 시작 대기)이 8초를 넘으면 안내와 [설정 열기](사진첩 MicStuck, 1.2.8)
+  const micStuck = useMicStuck(showRecorder && !voice.listening && !voice.sttBlocked);
   const sharedPlayer = useSharedPlayer();
 
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -553,6 +557,8 @@ function AppInner() {
     setRecords(recs);
     // 남는 붙여넣은 이미지 정리 — 시작 때 한 번만(타이머 없음)
     cleanupOrphanClips(recs);
+    // 남는 녹음 임시 파일 정리(녹음마다 새 파일 — 1.2.8) — 시작 때 한 번만
+    cleanupRecordingTemps(recs);
     let micAlertShown = false;
     (async () => {
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, shouldRouteThroughEarpiece: false });
@@ -2141,9 +2147,11 @@ function AppInner() {
         <View style={styles.overlay}>
           <View style={[styles.sheet, { paddingBottom: 44 + insets.bottom }]}>
             <View style={styles.sheetHandle} />
-            <Text style={[styles.sheetTitle, !voice.listening && !voice.sttBlocked && styles.sheetTitleWait]} accessibilityLiveRegion="polite">
-              {t(voice.listening ? '🎙 지금 말씀하세요' : voice.sttBlocked ? '🎙 녹음 중' : '준비 중…')}
-            </Text>
+            {micStuck ? <MicStuck /> : (
+              <Text style={[styles.sheetTitle, !voice.listening && !voice.sttBlocked && styles.sheetTitleWait]} accessibilityLiveRegion="polite">
+                {t(voice.listening ? '🎙 지금 말씀하세요' : voice.sttBlocked ? '🎙 녹음 중' : '준비 중…')}
+              </Text>
+            )}
             {/* 음성 인식을 못 쓰면(아이폰 받아쓰기·Siri 꺼짐 등) "준비 중…"에 멈춘 듯 보이지 않게 이유와 방법을 알린다 */}
             {voice.sttBlocked && <Text style={styles.sheetNotice}>{t(sttBlockedNotice(Platform.OS))}</Text>}
             <Waveform metering={voice.recorderState.metering} isRecording={voice.recorderState.isRecording} />

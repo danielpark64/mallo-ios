@@ -172,8 +172,6 @@ export const EN_MAIN: Record<string, string> = {
   '다음 일정으로 가기': 'Go to next schedule',
   '수수여행, 그냥 떠나면 돼요': 'A trip with SusuTravel',
   '채널 바로가기': 'Visit the channel',
-  '교대근무라면 교대알람': 'On shifts? Try Shift Alarm',
-  '근무표대로 울리는 알람 앱 보러 가기': 'See the alarm app that follows your roster',
   '말하는 사진첩': 'Albummory',
   '폰 사진이 저절로 사진첩으로': 'Phone photos become albums on their own',
   '개발자 응원하기': 'Support the developer',

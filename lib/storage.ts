@@ -189,6 +189,46 @@ export function deleteAudio(uri: string) {
   } catch {}
 }
 
+/** expo-audio가 녹음마다 새로 만드는 임시 파일 이름(recording-<UUID>.m4a) */
+export const REC_TEMP_RE = /^recording-[0-9A-Fa-f-]+\.m4a$/;
+const REC_TEMP_KEEP_MS = 10 * 60 * 1000;
+
+/**
+ * 지워도 되는 녹음 임시 파일 이름 — 어느 일정(본 녹음·덧붙인 녹음)도 가리키지 않고 만든 지 10분 지난 것만.
+ * 녹음마다 새 파일을 쓰게 되면서(1.2.8 점검 A) 영구 폴더로 복사된 원본·취소 못 한 파일이 쌓이지 않게 한다(저장-부하 규칙)
+ */
+export function staleRecordingTemps(
+  files: { name: string; uri: string; mtime?: number | null }[], records: ScheduleRecord[], now = Date.now(),
+): string[] {
+  const used = new Set<string>();
+  const nameOf = (u: string) => u.split('/').pop() ?? '';
+  for (const r of records) {
+    if (r.uri) used.add(nameOf(r.uri));
+    for (const a of r.appends ?? []) if (a.uri) used.add(nameOf(a.uri));
+  }
+  return files
+    .filter((f) => REC_TEMP_RE.test(f.name) && !used.has(f.name) && f.mtime != null && f.mtime > 0 && now - f.mtime >= REC_TEMP_KEEP_MS)
+    .map((f) => f.uri);
+}
+
+/** 남는 녹음 임시 파일 정리 — 앱 시작 때 한 번만 부른다(타이머 없음). iOS 캐시/ExpoAudio, Android 캐시/Audio */
+export function cleanupRecordingTemps(records: ScheduleRecord[], now = Date.now()): number {
+  let n = 0;
+  for (const sub of ['ExpoAudio', 'Audio']) {
+    try {
+      const dir = new Directory(Paths.cache, sub);
+      if (!dir.exists) continue;
+      const files = dir.list()
+        .filter((x): x is File => x instanceof File && REC_TEMP_RE.test(x.name))
+        .map((f) => { let mtime: number | null = null; try { mtime = f.info().modificationTime ?? null; } catch {} return { name: f.name, uri: f.uri, mtime }; });
+      for (const uri of staleRecordingTemps(files, records, now)) {
+        try { new File(uri).delete(); n++; } catch {}
+      }
+    } catch {}
+  }
+  return n;
+}
+
 /**
  * 남는 붙여넣은 이미지(clip_*.jpg) 정리 — 앱 시작 때 한 번만 부른다(타이머 없음).
  * 어느 일정에도 없고, 미리보기에 쓰지 않고, 만든 지 10분 지난 것만 지운다. 지운 개수를 돌려준다

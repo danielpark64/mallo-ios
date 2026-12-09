@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>세이람 1.2.8 시안 — 말로 덧붙이기 녹음 막대에 [취소]</title>
+<style>
+  :root { --mark: #FF8A00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #ECEDEF; color: #15172A;
+         font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  h2 { font-size: 20px; margin: 36px 0 6px; }
+  h3 { font-size: 15px; margin: 22px 0 8px; color: #4C5070; }
+  p.lead, .note { font-size: 15px; line-height: 1.55; max-width: 980px; }
+  .legend { display: inline-block; border: 2px dashed var(--mark); padding: 2px 8px; border-radius: 8px; font-size: 13px; font-weight: 700; color: #B35F00; background: #FFF4E5; }
+  .strip { display: flex; gap: 20px; overflow-x: auto; padding: 8px 2px 16px; align-items: flex-start; }
+  .cap { font-size: 13px; font-weight: 700; color: #4C5070; margin: 0 0 6px; }
+  .cap b { color: #B35F00; }
+
+  /* 폰 폭 440pt 기준 — 화면 전체 대신 바뀌는 부분만 잘라 그림 */
+  .phone { width: 440px; flex: 0 0 440px; border-radius: 28px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+  .light { --bg:#F2F3F8; --surface:#FFFFFF; --surfaceHigh:#E6E8F1; --border:#D3D6E3; --accent:#2B6BD9; --red:#D14A4A; --text:#15172A; --textSub:#4C5070; --textDim:#9598B0; }
+  .dark  { --bg:#0E0E15; --surface:#232334; --surfaceHigh:#32324C; --border:#40405E; --accent:#3D8BFF; --red:#F06A6A; --text:#F4F4FF; --textSub:#A6A6C4; --textDim:#5E5E7A; }
+  .scr { background: var(--bg); color: var(--text); padding: 0 20px 20px; font-size: calc(17px * var(--fs,1)); }
+  .nav { height: 52px; margin: 0 -20px 0; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .nav .l { color: var(--textSub); font-size: 16px; font-weight: 600; padding: 8px 10px; }
+  .nav .c { color: var(--text); font-size: 16px; font-weight: 700; }
+  .nav .r { color: var(--red); font-size: 16px; font-weight: 700; padding: 8px 10px; }
+  .fade { color: var(--textDim); font-size: 13px; padding: 12px 0 0; }
+
+  .labelRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .label { color: var(--accent); font-size: calc(13px * var(--fs,1)); font-weight: 600; margin: 14px 0 8px; }
+  .hint { color: var(--red); font-size: calc(13px * var(--fs,1)); font-weight: 700; margin-top: 14px; }
+  .hintD { color: var(--red); font-size: calc(13px * var(--fs,1)); font-weight: 700; margin-top: 8px; }
+
+  /* MicStuck compact (components/MicStuck.tsx 그대로) */
+  .stuck { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
+  .stuck .t { color: var(--textSub); font-size: calc(13px * var(--fs,1)); font-weight: 600; line-height: 1.35; }
+  .stuck .b { min-height: 36px; padding: 0 12px; border-radius: 12px; background: var(--surfaceHigh); color: var(--accent);
+              font-size: calc(15px * var(--fs,1)); font-weight: 700; display: flex; align-items: center; }
+
+  /* 녹음 막대 줄 — 새 [취소] + 기존 막대(파형 + ■ 완료) */
+  .barRow { display: flex; gap: 12px; align-items: stretch; }
+  .cancel { flex: 0 0 auto; min-width: 96px; padding: 0 16px; border-radius: var(--r); background: var(--surfaceHigh);
+            color: var(--textSub); font-size: calc(16px * var(--fs,1)); font-weight: 600; white-space: nowrap;
+            display: flex; align-items: center; justify-content: center; min-height: var(--h); }
+  .bar { flex: 1 1 auto; min-width: 0; min-height: var(--h); border-radius: var(--r); background: var(--surface); border: 2px solid var(--red);
+         display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; }
+  .wave { flex: 1; min-width: 0; height: 30px; overflow: hidden; display: flex; justify-content: center; align-items: center; }
+  .wave i { flex: 0 0 4px; width: 4px; margin: 0 1.5px; border-radius: 2px; background: var(--red); }
+  .stop { color: var(--red); font-size: calc(16px * var(--fs,1)); font-weight: 800; margin-left: 8px; white-space: nowrap; }
+  .ed { --h: 54px; --r: 16px; }
+  .dt { --h: 50px; --r: 14px; }
+  .ed .barRow { margin-bottom: 10px; }
+  .dt .barRow { margin-top: 10px; }
+
+  .input { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; min-height: 120px;
+           color: var(--text); font-size: calc(17px * var(--fs,1)); line-height: 1.4; }
+  .dtInput { border-radius: 14px; padding: 12px 14px; min-height: 96px; }
+  .extra { margin-top: 10px; padding: 12px; border-radius: 14px; border: 1px solid var(--accent); background: var(--surface); }
+  .extra .h { color: var(--accent); font-size: calc(13px * var(--fs,1)); font-weight: 800; margin-bottom: 6px; }
+  .extra .v { color: var(--text); font-size: calc(16px * var(--fs,1)); }
+  .popHead { display: flex; justify-content: space-between; align-items: center; padding: 12px 0 8px; }
+  .popHead .l { color: var(--textSub); font-size: 16px; font-weight: 600; }
+  .popHead .c { font-size: 17px; font-weight: 700; }
+  .popHead .r { color: var(--accent); font-size: 16px; font-weight: 700; }
+
+  /* 설명용 표시 — 실제 화면에는 없음 */
+  .mark { outline: 3px dashed var(--mark); outline-offset: 3px; position: relative; }
+  .num { position: absolute; top: -14px; left: -12px; width: 22px; height: 22px; border-radius: 11px; background: var(--mark); color: #fff;
+         font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; z-index: 2; }
+
+  table { border-collapse: collapse; font-size: 14px; margin-top: 8px; background: #fff; }
+  td, th { border: 1px solid #D3D6E3; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #F2F3F8; }
+  .handoff { background: #fff; border-radius: 16px; padding: 16px 20px; max-width: 980px; margin-top: 36px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+  .handoff li { margin: 6px 0; line-height: 1.5; font-size: 15px; }
+</style>
+</head>
+<body>
+<h1>세이람 1.2.8 — '말로 덧붙이기' 녹음 막대에 [취소]</h1>
+<p class="lead">사용자 결정 12-09 "취소 넣자". 마이크 멈춤 안내가 "[취소]를 누르고 다시 해 보세요"라고 하는데 두 화면엔 [■ 완료]만 있었다. 녹음 중일 때 막대 왼쪽에 [취소]를 둔다. 취소 = 지금 녹음을 버리고 녹음 전 상태로(덧붙이지 않음). 바뀌는 곳은 이 막대 줄뿐 — 다른 부분은 지금 그대로.<br>
+<span class="legend">주황 점선 테두리·번호</span> 는 바뀐 곳 표시이고 실제 화면에는 안 나옵니다. 폰 폭 440pt(아이폰 17 Pro Max) 기준, 화면에서 이 부분만 잘라 그렸습니다.</p>
+
+<div id="out"></div>
+
+<div class="handoff">
+  <h2 style="margin-top:0">쓴 값 (모두 지금 앱에 있는 값)</h2>
+  <table>
+    <tr><th>부분</th><th>값</th><th>가져온 곳</th></tr>
+    <tr><td>[취소] 색·글자</td><td>바탕 surfaceHigh(라이트 #E6E8F1 / 다크 #32324C), 글자 textSub(#4C5070 / #A6A6C4) 16 / 600, 문구 키 '취소'</td><td>메인 녹음 시트 cancelBtn·cancelBtnText — App.tsx:2355-2359</td></tr>
+    <tr><td>[취소] 높이·모서리</td><td>옆 막대와 같게: 편집기 54 / 16, 상세 50 / 14</td><td>ScheduleEditor.tsx:778, DetailSheets.tsx:577</td></tr>
+    <tr><td>배치</td><td>[취소] 왼쪽 · [■ 완료] 막대 오른쪽(더 넓게), 사이 12</td><td>메인 시트 sheetBtns gap 12, 기준 3-1 "주 버튼이 오른쪽·더 넓게"</td></tr>
+    <tr><td>[취소] 폭 <b>(제안)</b></td><td>글자 폭 + 좌우 16, 최소 96. 막대가 나머지(flex 1)</td><td>메인 시트는 1:2 고정 비율이지만, 막대 안에 파형이 있고 독일어 'Abbrechen'·글자 1.45배에서 1:2(약 129pt)가 모자라서 글자 폭을 따르게 함</td></tr>
+    <tr><td>막대·파형·■ 완료</td><td>바꾸지 않음(표면 바탕 + 빨강 2px 테두리, 파형 compact, 빨강 16/800)</td><td>ScheduleEditor.tsx:781-784, DetailSheets.tsx:579-582</td></tr>
+    <tr><td>멈춤 안내</td><td>MicStuck compact 그대로, 자리도 그대로(편집기: 막대 위 '내용' 줄 / 상세: 막대 아래)</td><td>components/MicStuck.tsx</td></tr>
+  </table>
+</div>
+
+<div class="handoff">
+  <h2 style="margin-top:0">넘김 메모 — 앱 창(코딩하는 쪽)에</h2>
+  <ul>
+    <li><b>설명용이라 코드에 넣지 않는 것:</b> 주황 점선 테두리, 주황 번호 동그라미, 그림 위 회색 설명 글(캡션). 실제 [취소]는 테두리 없는 회색 바탕 버튼이다.</li>
+    <li>[취소]는 녹음 중(편집기 <code>voiceActive</code>, 상세 <code>recording</code>)에만 보인다. 녹음 전에는 지금처럼 막대 하나("눌러서 말하기" / "＋ 말로 덧붙이기").</li>
+    <li>지금은 막대 전체가 하나의 TouchableOpacity다. [취소]를 막대 <b>밖</b> 형제로 두고 둘을 가로 줄(View, gap 12)로 감싼다 — [취소]를 눌렀는데 막대의 '완료'가 같이 눌리면 안 된다.</li>
+    <li>[취소] 동작: 녹음·인식을 멈추고 녹음 파일과 들은 말을 버린다. 편집기는 녹음 전 '내용' 글로, 상세는 덧붙일 칸(extraBox)을 녹음 전 상태로(녹음 전에 적어 둔 덧붙일 글이 있었다면 그것은 남김). 일정에는 아무것도 덧붙이지 않는다.</li>
+    <li>[취소] accessibilityRole="button", accessibilityLabel 키 '취소'(새 번역 키 없음 — 9개 언어에 이미 있음). 누르는 높이 54/50이라 44 이상.</li>
+    <li>폭 고정 금지: [취소]는 <code>minWidth: 96, paddingHorizontal: 16, flexShrink: 0</code>, 막대는 <code>flex: 1, minWidth: 0</code>. 글자에 numberOfLines={1}·말줄임 넣지 않는다. 글자 크기는 앱 글자 배율을 그대로 받는다(AppText).</li>
+    <li>편집기 위 막대 왼쪽에도 '취소'(편집기 닫기)가 있다. 녹음 중 새 [취소]는 녹음만 버리는 것이니 테스트 때 두 버튼이 섞이지 않는지 확인.</li>
+  </ul>
+</div>
+
+<script>
+const T = {
+  ko: { cancel:'취소', stop:'■ 완료', content:'내용', speak:'🎙 지금 말씀하세요 · 0:07', prep:'준비 중…',
+        stuck:'마이크가 열리지 않아요. [취소]를 누르고 다시 해 보세요. 계속 안 되면 설정에서 마이크를 켜 주세요.', set:'⚙︎ 설정 열기',
+        extra:'덧붙일 내용 · 완료하면 추가돼요', live:'저녁에 우유도 사 오기', body:'치과 예약 — 오후 3시', nav:['취소','일정 수정','저장'], pop:['취소','내용 고치기','완료'] },
+  de: { cancel:'Abbrechen', stop:'■ Fertig', content:'Inhalt', speak:'🎙 Jetzt sprechen · 0:07', prep:'Wird vorbereitet…',
+        stuck:'Das Mikrofon startet nicht. Tippe auf Abbrechen und versuche es erneut. Wenn es weiterhin nicht klappt, schalte das Mikrofon in den Einstellungen ein.', set:'⚙︎ Einstellungen öffnen',
+        extra:'Zum Ergänzen · wird mit „Fertig“ hinzugefügt', live:'Abends noch Milch kaufen', body:'Zahnarzt — 15 Uhr', nav:['Abbrechen','Termin bearbeiten','Sichern'], pop:['Abbrechen','Inhalt bearbeiten','Fertig'] },
+  fr: { cancel:'Annuler', stop:'■ Terminé', content:'Contenu', speak:'🎙 Parlez maintenant · 0:07', prep:'Préparation…',
+        stuck:"Le micro ne s'ouvre pas. Touchez Annuler et réessayez. Si cela ne fonctionne toujours pas, activez le micro dans Réglages.", set:'⚙︎ Ouvrir Réglages',
+        extra:'À ajouter · enregistré avec « Terminé »', live:'Acheter aussi du lait ce soir', body:'Dentiste — 15 h', nav:['Annuler','Modifier','Enregistrer'], pop:['Annuler','Modifier le contenu','Terminé'] },
+};
+const H = [6,10,14,20,26,30,24,16,12,18,28,30,22,14,8,12,20,26,18,10,6,14,22,28,20,12,8,10,16,8];
+const wave = () => '<div class="wave">' + H.map(h => `<i style="height:${h}px"></i>`).join('') + '</div>';
+
+// now: true = 지금 앱(취소 없음), stuck: 8초 멈춤 안내
+function barRow(t, now) {
+  const bar = `<div class="bar">${wave()}<span class="stop">${t.stop}</span></div>`;
+  if (now) return `<div class="barRow">${bar}</div>`;
+  return `<div class="barRow"><div class="cancel mark"><span class="num">1</span>${t.cancel}</div>${bar}</div>`;
+}
+function editor(t, now, stuck) {
+  const top = stuck ? `<div class="stuck"><div class="t">${t.stuck}</div><div class="b">${t.set}</div></div>`
+                    : `<span class="hint">${t.speak}</span>`;
+  return `<div class="nav"><span class="l">${t.nav[0]}</span><span class="c">${t.nav[1]}</span><span class="r">${t.nav[2]}</span></div>
+    <div class="fade">… 날짜·시간·알림·반복 (그대로) …</div>
+    <div class="labelRow"><span class="label">${t.content}</span>${top}</div>
+    ${barRow(t, now)}
+    <div class="input">${t.body}<br>${stuck ? '' : t.live}</div>`;
+}
+function detail(t, now, stuck) {
+  const under = stuck ? `<div class="stuck"><div class="t">${t.stuck}</div><div class="b">${t.set}</div></div>`
+                      : `<div class="hintD">${t.speak}</div>`;
+  return `<div class="popHead"><span class="l">${t.pop[0]}</span><span class="c">${t.pop[1]}</span><span class="r">${t.pop[2]}</span></div>
+    <div class="input dtInput">${t.body}</div>
+    ${barRow(t, now)}
+    ${under}
+    <div class="extra"><div class="h">${t.extra}</div><div class="v" style="${stuck ? 'color:var(--textDim)' : ''}">${stuck ? '…' : t.live}</div></div>`;
+}
+function phone(kind, theme, lang, now, stuck, fs) {
+  const t = T[lang];
+  const inner = kind === 'ed' ? editor(t, now, stuck) : detail(t, now, stuck);
+  return `<div class="phone ${theme}"><div class="scr ${kind}" style="--fs:${fs||1}">${inner}</div></div>`;
+}
+const LN = { ko:'한국어', de:'독일어', fr:'프랑스어' };
+function strip(kind, theme) {
+  const cols = [
+    ['지금 앱 · 녹음 중 (취소 없음)', 'ko', true, false],
+    ['<b>바뀐</b> ① 녹음 중 평소', 'ko', false, false],
+    ['<b>바뀐</b> ② 8초 멈춤 안내', 'ko', false, true],
+    ['<b>바뀐</b> ② 멈춤 · 독일어', 'de', false, true],
+    ['<b>바뀐</b> ② 멈춤 · 프랑스어', 'fr', false, true],
+    ['<b>바뀐</b> ① 평소 · 독일어 · 글자 아주 크게(1.45)', 'de', false, false, 1.45],
+  ];
+  return '<div class="strip">' + cols.map(([cap, lang, now, stuck, fs]) =>
+    `<div><p class="cap">${cap}</p>${phone(kind, theme, lang, now, stuck, fs)}</div>`).join('') + '</div>';
+}
+let html = '';
+for (const [kind, title, where] of [
+  ['ed', '1. 일정 수정 화면 — 내용 칸의 말하기 막대', 'components/ScheduleEditor.tsx 약 575~615줄 (멈춤 안내는 막대 위 \'내용\' 줄)'],
+  ['dt', '2. 상세 화면 — 내용 고치기의 \'＋ 말로 덧붙이기\' 막대', 'components/DetailSheets.tsx 약 395~430줄 (멈춤 안내는 막대 아래)'],
+]) {
+  html += `<h2>${title}</h2><p class="note" style="color:#4C5070;font-size:13px">${where}</p>`;
+  html += `<h3>라이트</h3>${strip(kind, 'light')}<h3>다크</h3>${strip(kind, 'dark')}`;
+}
+document.getElementById('out').innerHTML = html;
+</script>
+</body>
+</html>

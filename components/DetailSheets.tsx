@@ -24,6 +24,8 @@ import { notifyAudioLost } from '../lib/audioLostNotice';
 import { sttBlockedNotice } from '../lib/sttErrors';
 import { OUTCOME_BUTTON, OUTCOME_KINDS } from '../lib/outcome';
 import type { OutcomeKind, ScheduleRecord } from '../lib/storage';
+import { deleteAudio } from '../lib/storage';
+import { MicStuck, useMicStuck } from './MicStuck';
 
 /** 저장했으면 true, 겹치는 일정 확인 등에서 취소했으면 false(팝업을 그대로 둔다) */
 export type SheetSave = (res: EditorResult) => Promise<boolean> | boolean;
@@ -280,6 +282,8 @@ export function ContentSheet({ record, onCancel, onSave, onSaved, cancelRef }: {
   const voice = useVoiceRecorder();
   const player = useSharedPlayer();
   const [recording, setRecording] = useState(false);
+  // '준비 중…'이 8초를 넘으면 안내와 [설정 열기](1.2.8)
+  const micStuck = useMicStuck(recording && !voice.listening && !voice.sttBlocked);
   const recordingRef = useRef(false);
   recordingRef.current = recording;
   const [capture, setCapture] = useState<AppendResult | null>(null);
@@ -311,11 +315,14 @@ export function ContentSheet({ record, onCancel, onSave, onSaved, cancelRef }: {
         try { await voice.start(); } catch { setRecording(false); }
         return;
       }
+      stoppingRef.current = true;
       const res = await voice.stop();
       setRecording(false);
       if (res.audioLost && res.transcript) notifyAudioLost();
       if (res.transcript) {
-        // 한 번에 녹음은 하나만 덧붙인다 — 다시 하면 새 녹음으로 바꾼다
+        // 한 번에 녹음은 하나만 덧붙인다 — 다시 하면 새 녹음으로 바꾼다.
+        // 바뀐 앞 녹음의 임시 파일은 더 쓰지 않으므로 지운다(저장-부하 규칙). 아직 저장 전이라 일정이 가리키지 않는다
+        if (capture?.uri && capture.uri !== res.uri) deleteAudio(capture.uri);
         setCapture({
           content: res.transcript, transcript: res.transcript, uri: res.uri ?? '',
           durationSec: res.durationSec, segments: res.segments.length ? res.segments : undefined,
@@ -326,8 +333,17 @@ export function ContentSheet({ record, onCancel, onSave, onSaved, cancelRef }: {
       try { await voice.cancel(); } catch {}
       setRecording(false);
     } finally {
+      stoppingRef.current = false;
       busyRef.current = false;
     }
+  };
+  // 녹음 중 [취소](1.2.8): 녹음·받아 적은 글만 버리고 녹음 전 상태로 — 미리 쳐 둔 덧붙일 글(extraText)·앞 녹음(capture)은 그대로.
+  // 준비 중에도 누를 수 있게 시작 연타 막이(busyRef)는 보지 않는다. 임시 녹음 파일은 voice.cancel()이 지운다
+  const stoppingRef = useRef(false);
+  const cancelExtraVoice = async () => {
+    if (!recordingRef.current || stoppingRef.current) return; // [■ 완료] 처리 중이면 그쪽 결과를 따른다
+    try { await voice.cancel(); } catch {}
+    setRecording(false);
   };
   const discardExtra = () => { setCapture(null); setExtraText(''); };
 
@@ -388,6 +404,19 @@ export function ContentSheet({ record, onCancel, onSave, onSaved, cancelRef }: {
         placeholderTextColor={C.textDim}
         testID="content-input"
       />
+      <View style={s.voiceRow}>
+      {/* 녹음 중에만 [취소] — 막대(■ 완료) 밖 형제로 두어 겹쳐 눌리지 않게 (시안 docs/mockup-1.2.8-cancel.html) */}
+      {recording && (
+        <TouchableOpacity
+          style={s.voiceCancelBtn}
+          onPress={cancelExtraVoice}
+          accessibilityRole="button"
+          accessibilityLabel={t('취소')}
+          testID="content-mic-cancel"
+        >
+          <Text style={s.voiceCancelText}>{t('취소')}</Text>
+        </TouchableOpacity>
+      )}
       <TouchableOpacity
         style={[s.voiceBar, recording && s.voiceBarOn]}
         onPress={toggleExtra}
@@ -410,7 +439,8 @@ export function ContentSheet({ record, onCancel, onSave, onSaved, cancelRef }: {
           </>
         )}
       </TouchableOpacity>
-      {recording ? (
+      </View>
+      {recording && micStuck ? <MicStuck compact /> : recording ? (
         <Text style={s.recHint} accessibilityLiveRegion="polite">
           {voice.listening
             ? `${t('🎙 지금 말씀하세요')} · ${formatDuration(Math.floor((voice.recorderState.durationMillis ?? 0) / 1000))}`
@@ -569,10 +599,19 @@ const makeStyles = (C: Palette) => StyleSheet.create({
     backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.border,
     paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, color: C.text,
   },
+  // 막대 줄: [취소](녹음 중만) + 막대. 간격 12 — 메인 녹음 시트 sheetBtns와 같다
+  voiceRow: { flexDirection: 'row', gap: 12, marginTop: 10 },
   voiceBar: {
+    flex: 1, minWidth: 0,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
-    minHeight: 50, borderRadius: 14, marginTop: 10, paddingHorizontal: 16, backgroundColor: C.red,
+    minHeight: 50, borderRadius: 14, paddingHorizontal: 16, backgroundColor: C.red,
   },
+  // [취소] — 메인 시트 cancelBtn과 같은 색·글자, 높이·모서리는 옆 막대와 같게. 폭은 글자를 따른다(독일어가 잘리지 않게)
+  voiceCancelBtn: {
+    minWidth: 96, paddingHorizontal: 16, flexShrink: 0, minHeight: 50, borderRadius: 14,
+    backgroundColor: C.surfaceHigh, alignItems: 'center', justifyContent: 'center',
+  },
+  voiceCancelText: { color: C.textSub, fontSize: 16, fontWeight: '600' },
   voiceBarOn: { backgroundColor: C.surface, borderWidth: 2, borderColor: C.red, justifyContent: 'space-between' },
   voiceBarText: { color: C.onAccent, fontSize: 16, fontWeight: '800' },
   voiceBarWave: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

@@ -68,6 +68,55 @@ describe('내용 추가 녹음', () => {
   });
 });
 
+describe('녹음 중 [취소] (1.2.8)', () => {
+  test('녹음 중에만 보이고, 누르면 녹음과 받아 적은 글을 버리고 녹음 전 글로 돌아간다', async () => {
+    const view = await render(<ScheduleEditor {...base} appendMode />);
+    const input = view.getByPlaceholderText('이어붙일 내용을 말하거나 입력하세요');
+    await fireEvent.changeText(input, '미리 쓴 글');
+    expect(view.queryByTestId('editor-mic-cancel')).toBeNull();
+    await fireEvent.press(view.getByTestId('editor-mic'));
+    mockVoice.listening = true;
+    mockVoice.liveText = '버릴 말';
+    await view.rerender(<ScheduleEditor {...base} appendMode />);
+    expect(view.getByPlaceholderText('말씀하시면 여기에 바로 적혀요').props.value).toBe('미리 쓴 글 버릴 말');
+    mockVoice.stop.mockClear();
+    await fireEvent.press(view.getByTestId('editor-mic-cancel'));
+    expect(mockVoice.cancel).toHaveBeenCalled();
+    expect(mockVoice.stop).not.toHaveBeenCalled(); // [■ 완료]가 같이 눌리지 않는다
+    mockVoice.liveText = '';
+    await view.rerender(<ScheduleEditor {...base} appendMode />);
+    expect(view.queryByTestId('editor-mic-cancel')).toBeNull();
+    expect(view.getByText('눌러서 말하기')).toBeTruthy();
+    const after = view.getByPlaceholderText('이어붙일 내용을 말하거나 입력하세요');
+    expect(after.props.value).toBe('미리 쓴 글'); // 아무것도 덧붙지 않는다
+    expect(after.props.editable).toBe(true);
+  });
+
+  test('다시 녹음하다 [취소]하면 앞 녹음과 그 글이 되돌아온다', async () => {
+    const onSave = jest.fn();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await render(<ScheduleEditor {...base} record={null} onSave={onSave} />);
+    await fireEvent.press(view.getByTestId('editor-mic'));
+    await fireEvent.press(view.getByTestId('editor-mic')); // '약국 들르기' 받아 적음
+    await fireEvent.press(view.getByTestId('editor-mic'));
+    const buttons = alert.mock.calls[0][2] as Array<{ text: string; onPress?: () => void }>;
+    await act(async () => { await buttons.find((b) => b.text === '다시 녹음')!.onPress!(); });
+    expect(view.getByTestId('editor-mic-cancel')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('editor-mic-cancel'));
+    await fireEvent.press(view.getByText('저장'));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ content: '약국 들르기' }));
+    alert.mockRestore();
+  });
+
+  test('[취소]는 막대와 같은 높이·간격 12, 글자 폭을 따르는 최소 96 (시안 값)', async () => {
+    const view = await render(<ScheduleEditor {...base} appendMode />);
+    await fireEvent.press(view.getByTestId('editor-mic'));
+    const st = StyleSheet.flatten(view.getByTestId('editor-mic-cancel').props.style) as Record<string, unknown>;
+    expect(st).toMatchObject({ minWidth: 96, paddingHorizontal: 16, flexShrink: 0, minHeight: 54, borderRadius: 16 });
+    expect(st.width).toBeUndefined(); // 폭 고정 금지
+  });
+});
+
 describe('새 일정 화면의 마이크', () => {
   test('말한 녹음을 함께 넘겨 메인 녹음으로 저장되게 한다 (글만 저장돼 ▶가 없던 문제)', async () => {
     const onSave = jest.fn();
@@ -211,5 +260,38 @@ describe('내용 칸 높이 (한 줄로 찌그러지던 문제)', () => {
   test('내용 추가 화면도 같은 최소 높이', async () => {
     const view = await render(<ScheduleEditor {...base} appendMode />);
     expect(minH(view)).toBeGreaterThanOrEqual(4 * 24);
+  });
+});
+
+// 1.2.8: '준비 중…'(인식기 시작 대기)이 8초를 넘으면 안내와 [설정 열기] — 사진첩 MicStuck을 가져옴
+describe('마이크 멈춤 안내', () => {
+  afterEach(() => jest.useRealTimers());
+  test('8초가 지나도 마이크가 안 열리면 안내와 [설정 열기]가 보이고, 열리면 사라진다', async () => {
+    jest.useFakeTimers();
+    const view = await render(<ScheduleEditor {...base} appendMode />);
+    await fireEvent.press(view.getByTestId('editor-mic'));
+    expect(view.getByText('준비 중…')).toBeTruthy();
+    await act(async () => { jest.advanceTimersByTime(7900); });
+    expect(view.queryByTestId('mic-stuck')).toBeNull();
+    await act(async () => { jest.advanceTimersByTime(200); });
+    expect(view.getByTestId('mic-stuck')).toBeTruthy();
+    expect(view.getByText(/마이크가 열리지 않아요/)).toBeTruthy();
+    expect(view.getByText(/설정 열기/)).toBeTruthy();
+
+    mockVoice.listening = true;
+    mockVoice.recorderState = { isRecording: true, durationMillis: 9000, metering: -10 };
+    await view.rerender(<ScheduleEditor {...base} appendMode />);
+    expect(view.queryByTestId('mic-stuck')).toBeNull();
+    expect(view.getByText(/지금 말씀하세요/)).toBeTruthy();
+  });
+  test('곧 열리면(8초 전) 안내가 뜨지 않는다', async () => {
+    jest.useFakeTimers();
+    const view = await render(<ScheduleEditor {...base} appendMode />);
+    await fireEvent.press(view.getByTestId('editor-mic'));
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    mockVoice.listening = true;
+    await view.rerender(<ScheduleEditor {...base} appendMode />);
+    await act(async () => { jest.advanceTimersByTime(20000); });
+    expect(view.queryByTestId('mic-stuck')).toBeNull();
   });
 });

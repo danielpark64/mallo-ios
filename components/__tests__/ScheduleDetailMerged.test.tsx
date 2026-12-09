@@ -334,6 +334,47 @@ describe('내용 팝업', () => {
     await fireEvent.press(q.getByTestId('sheet-content-done'));
     expect(onSave).not.toHaveBeenCalled();
   });
+  test('녹음 중에만 [취소]가 보이고, 누르면 녹음을 버려 아무것도 덧붙지 않는다(1.2.8)', async () => {
+    const onSave = jest.fn(async () => true);
+    const q = await render(ui(withAudio, { onSave }));
+    await fireEvent.press(q.getByTestId('content-edit'));
+    expect(q.queryByTestId('content-mic-cancel')).toBeNull(); // 녹음 전에는 없다
+    await fireEvent.press(q.getByTestId('content-mic'));
+    mockVoice.liveText = '버릴 말';
+    const cancelBtn = q.getByTestId('content-mic-cancel');
+    expect(cancelBtn.props.accessibilityLabel ?? q.getByLabelText('취소')).toBeTruthy();
+    expect(mockVoice.stop).not.toHaveBeenCalled();
+    await fireEvent.press(cancelBtn);
+    expect(mockVoice.cancel).toHaveBeenCalledTimes(1);
+    expect(mockVoice.stop).not.toHaveBeenCalled(); // 막대의 [■ 완료]가 같이 눌리지 않는다
+    expect(q.queryByTestId('content-mic-cancel')).toBeNull();
+    expect(q.getByText('＋ 말로 덧붙이기')).toBeTruthy(); // 녹음 전 상태로
+    expect(q.queryByTestId('content-extra')).toBeNull(); // 덧붙일 칸도 사라진다
+    await fireEvent.press(q.getByTestId('sheet-content-done'));
+    await flush();
+    expect(onSave).not.toHaveBeenCalled(); // 바뀐 게 없으니 저장하지 않는다
+  });
+  test('다시 녹음하다 [취소]하면 미리 쳐 둔 덧붙일 글과 앞 녹음은 그대로 남는다(1.2.8)', async () => {
+    const onSave = jest.fn(async () => true);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const q = await render(ui(withAudio, { onSave }));
+    await fireEvent.press(q.getByTestId('content-edit'));
+    await fireEvent.press(q.getByTestId('content-mic'));
+    await fireEvent.press(q.getByTestId('content-mic')); // '약국 들르기' 덧붙임
+    await fireEvent.changeText(q.getByTestId('content-extra'), '약국 들르기 우산');
+    await fireEvent.press(q.getByTestId('content-mic'));
+    const buttons = alert.mock.calls[0][2] as Array<{ text: string; onPress?: () => void }>;
+    await act(async () => { buttons.find((b) => b.text === '다시 녹음')!.onPress!(); });
+    await flush();
+    expect(q.getByText('■ 완료')).toBeTruthy();
+    await fireEvent.press(q.getByTestId('content-mic-cancel'));
+    expect(mockVoice.cancel).toHaveBeenCalled();
+    expect(q.getByTestId('content-extra').props.value).toBe('약국 들르기 우산');
+    await fireEvent.press(q.getByTestId('sheet-content-done'));
+    await flush();
+    expect(lastRes(onSave).append).toEqual(expect.objectContaining({ content: '약국 들르기 우산', uri: 'file:///a.m4a' }));
+    alert.mockRestore();
+  });
   test('녹음 중에 [완료]를 누르면 먼저 녹음을 마치라고 하고 저장하지 않는다', async () => {
     const onSave = jest.fn(async () => true);
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});

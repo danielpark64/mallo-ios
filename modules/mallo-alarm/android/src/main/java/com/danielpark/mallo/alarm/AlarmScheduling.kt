@@ -173,4 +173,12 @@ object AlarmScheduling {
         val c = baseRecordId(cancelId)
         return c == base || base.startsWith("$c@")
     }
+
+    /**
+     * 앱에서 cancelId를 끌 때 떠 있는 알림(그 알림의 일정 id = notifRid)을 지울지(1.2.8 점검 C, clearStaleAlert).
+     * 미리 알림(id#preN)을 끄면 정확히 같은 id만 — 같은 묶음의 본 알람 알림까지 지우지 않게.
+     * 일정 전체(id)를 끄면 묶음 전부(id#preN·스누즈, 반복 회차 id@날짜와 그 미리 알림)
+     */
+    fun clearsNotif(cancelId: String, notifRid: String): Boolean =
+        if (cancelId.contains('#')) notifRid == cancelId else coversRecord(cancelId, baseRecordId(notifRid))
 }

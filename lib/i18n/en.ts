@@ -10,5 +10,6 @@ import { CLIP_DICTS } from './clip';
 import { MERGE_DICTS } from './merge';
 import { SOUND_DICTS } from './sound';
 import { REPEAT_DICTS } from './repeat';
+import { MIC_DICTS } from './mic';
 
-export const EN: Record<string, string> = { ...EN_COMMON, ...EN_MAIN, ...EN_DETAIL, ...EN_SETTINGS, ...EN_HELP, ...SEND_DICTS.en, ...CLIP_DICTS.en, ...MERGE_DICTS.en, ...SOUND_DICTS.en, ...REPEAT_DICTS.en };
+export const EN: Record<string, string> = { ...EN_COMMON, ...EN_MAIN, ...EN_DETAIL, ...EN_SETTINGS, ...EN_HELP, ...SEND_DICTS.en, ...CLIP_DICTS.en, ...MERGE_DICTS.en, ...SOUND_DICTS.en, ...REPEAT_DICTS.en, ...MIC_DICTS.en };

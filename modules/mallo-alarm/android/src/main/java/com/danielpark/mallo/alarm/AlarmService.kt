@@ -170,6 +170,36 @@ class AlarmService : Service() {
             prev.extras?.getString(AlarmScheduling.EXTRA_RECORD_ID) == recordId &&
             prev.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title &&
             prev.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == body
+        // 워치 재진동(1.2.8, 워치용 알림 7003): 폰을 쓰는 중이라 7002를 조용히 둔 슬롯에도 워치가 다시 진동하게 한다.
+        // One UI는 알림 줄을 "마지막으로 알린 때" 순으로 놓아, 7002 뒤에 새로 올린 알림은 중요도·when과 상관없이 7002 위에 끼어 7002를 민다
+        // (1.2.7 HIGH 7003·1.2.8 첫 시도 DEFAULT 7003 모두 32·노트에서 맨 위로 — 캡처 o32a·onta). 그래서
+        //  ① 시리즈 첫 슬롯(7002를 새로 알릴 때)에 7003을 7002보다 **먼저** 올려 7002 아래에 자리 잡게 하고
+        //  ② 조용한 슬롯에는 7003을 새로 올리지 않고 **같은 자리에서 다시 알리게 갱신**한다(when 그대로) — 이미 아래에 있는 줄만 다시 그린다.
+        // 7003이 없으면(시리즈 도중 앱 업데이트 등) 조용한 슬롯에 새로 만들지 않는다 — 새로 올리면 맨 위로 끼어든다.
+        val watchPrev = activeWatch(nm, recordId)
+        if (!keepWhen) {
+            // 7002를 새로 알리는 슬롯(첫 슬롯·화면 꺼짐·잠금) — 7002가 워치를 알리므로 7003은 자리만 잡는다:
+            // 무진동 채널 + 폰에만(localOnly). 첫 슬롯에 7003까지 알리면 워치가 두 번 떨리고 카드가 2장 떴다(1.2.8 점검 지적).
+            if (watchPrev == null && prev == null) {
+                try { nm.notify(WATCH_ID, buildWatchPing(recordId, title, body, soundOn, vibOn, tone, now - 1, CHANNEL_WATCH, localOnly = true, alert = true)) } catch (e: Exception) { e.printStackTrace() }
+            } else if (watchPrev != null && (watchPrev.flags and Notification.FLAG_LOCAL_ONLY) == 0) {
+                // 앞 슬롯(폰 사용 중)에서 워치로 보낸 7003이 남은 채 이번 슬롯은 7002가 새로 알림(화면 꺼짐·잠금) — 그대로 두면 워치에
+                // 7002·7003 카드가 2장 뜬다(1.2.8 점검 E). 워치 쪽 7003을 지우고 폰에만 같은 자리(when 그대로)로 다시 둔다.
+                // 7002보다 먼저 하므로 7002가 그 위에 새로 알린다(첫 슬롯과 같은 순서)
+                try { nm.cancel(WATCH_ID) } catch (_: Exception) {}
+                try { nm.notify(WATCH_ID, buildWatchPing(recordId, title, body, soundOn, vibOn, tone, watchPrev.`when`, CHANNEL_WATCH, localOnly = true, alert = false)) } catch (e: Exception) { e.printStackTrace() }
+            } else if (watchPrev != null && !sameWatch(watchPrev, recordId, title, body)) {
+                // 미리 알림(id#preN) 7003이 남은 채 본 알람(id)이 화면 꺼짐·잠금에서 울림 — 글·일정 id만 본 알람 것으로 바꾼다
+                // (when·채널·폰에만 그대로, 다시 알리지 않음 — 이 슬롯은 7002가 알린다)
+                try { nm.notify(WATCH_ID, buildWatchPing(recordId, title, body, soundOn, vibOn, tone, watchPrev.`when`, CHANNEL_WATCH, localOnly = true, alert = false)) } catch (e: Exception) { e.printStackTrace() }
+            }
+        } else if (watchPrev != null) {
+            // 폰을 쓰는 중 조용한 슬롯 — 7002 대신 7003이 제자리에서 다시 알린다: 이때 워치로 보낸다(워치 재알림). 글도 이 슬롯 것으로.
+            // 채널은 무진동(CHANNEL_WATCH) 그대로 — 진동 채널로 다시 알리면 Android가 그 알림을 "방금 방해한 알림"(recently intrusive, 약 10초)으로
+            // 보고 중요도와 상관없이 맨 위로 올려 7002를 민다(1.2.8 점검 D: 노트 Android 12에서 실제로 7003이 7002 위로 — 그 순간 누른 [알람 끄기]가
+            // 7002 본문이 됨). 무진동이면 중요도(7002 HIGH > 7003 DEFAULT)대로 7002가 위에 남는다. 워치는 새로 받은 알림으로 알린다
+            try { nm.notify(WATCH_ID, buildWatchPing(recordId, title, body, soundOn, vibOn, tone, watchPrev.`when`, CHANNEL_WATCH, localOnly = false, alert = true)) } catch (e: Exception) { e.printStackTrace() }
+        }
         if (!sameAlert) {
             try {
                 nm.notify(ALERT_ID, buildAlertNotification(recordId, title, body, soundOn, vibOn, tone, keepWhen, whenMs))
@@ -191,6 +221,8 @@ class AlarmService : Service() {
             // 같은 일정 묶음 기준 — 미리 알림(id#preN)이 끝나고 곧 본 알람(id)이 오는 경우도 붙잡는다
             val t = System.currentTimeMillis()
             val next = nextInGroup(recordId, t)
+            // 워치용 7003은 시리즈가 끝날 때(다음 슬롯 없음)만 지운다 — 다음 슬롯은 같은 자리에서 다시 알린다
+            if (next == null) try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WATCH_ID) } catch (_: Exception) {}
             stopRinging()
             releaseWakeLock()
             currentRinging = null
@@ -202,7 +234,10 @@ class AlarmService : Service() {
                 gapEnd = Runnable {
                     gapEnd = null
                     gapBase = null
-                    if (currentRinging == null) { removeBalOverlay(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(lastStartId) }
+                    if (currentRinging == null) {
+                        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WATCH_ID) } catch (_: Exception) {}
+                        removeBalOverlay(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(lastStartId)
+                    }
                 }.also { handler.postDelayed(it, next - t + GAP_GRACE_MS) }
             } else {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -419,6 +454,23 @@ class AlarmService : Service() {
         } catch (_: Exception) { null }
     }
 
+    /** 지금 떠 있는 워치용 알림(7003)이 이 일정 묶음의 것이면 그 알림(1.2.8) */
+    private fun activeWatch(nm: NotificationManager, recordId: String): Notification? {
+        if (recordId.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+        val base = AlarmScheduling.baseRecordId(recordId)
+        return try {
+            nm.activeNotifications.firstOrNull {
+                it.id == WATCH_ID && it.notification.extras?.getString(AlarmScheduling.EXTRA_RECORD_ID)?.let { r -> AlarmScheduling.baseRecordId(r) } == base
+            }?.notification
+        } catch (_: Exception) { null }
+    }
+
+    /** 떠 있는 7003이 이미 이 슬롯(일정 id·제목·본문)의 것인지 */
+    private fun sameWatch(n: Notification, recordId: String, title: String, body: String): Boolean =
+        n.extras?.getString(AlarmScheduling.EXTRA_RECORD_ID) == recordId &&
+            n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title &&
+            n.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == body
+
     /** 이 일정 묶음(본 알람·미리 알림·스누즈)의 다음 슬롯이 [t, t+GAP_HOLD_MS] 안에 있으면 그 시각 */
     private fun nextInGroup(recordId: String, t: Long): Long? {
         if (recordId.isEmpty()) return null
@@ -465,6 +517,7 @@ class AlarmService : Service() {
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).apply {
             cancel(NOTIFICATION_ID)
             cancel(ALERT_ID)
+            cancel(WATCH_ID)
         }
         // 시작 번호로 멈춘다(1.2.7) — 끄기를 처리하는 사이 +1분 울림 요청이 이미 줄에 들어와 있으면, 그 요청이 startForeground를
         // 부르기 전에 서비스가 끝나 "startForeground 미호출"로 앱이 죽을 수 있다. 그 울림은 isStaleRing이 걸러 내고 스스로 끝낸다.
@@ -726,6 +779,16 @@ class AlarmService : Service() {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
         )
+        // 워치 다시 알림(1.2.8, 7003): 7002보다 한 단계 낮은 DEFAULT — 알림 줄에서 7002 아래에 붙고 헤드업이 없다.
+        // 7003은 무진동 채널만 쓴다(점검 D — 진동 채널은 7002 위로 올라감). 진동 채널은 쓰지 않는다
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_WATCH, "워치 다시 알림 · Watch re-alert", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null); enableVibration(false); setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        )
+        // 1.2.8 개발 중에만 만들었던 진동 채널은 쓰지 않으므로 지운다(출시판엔 없음 — 알림 설정에 빈 항목이 남지 않게)
+        try { nm.deleteNotificationChannel("mallo_alarm_watch_vib") } catch (_: Exception) {}
     }
 
     private fun servicePi(code: Int, action: String, recordId: String, title: String, body: String, soundOn: Boolean, vibOn: Boolean, tone: String): PendingIntent =
@@ -771,6 +834,41 @@ class AlarmService : Service() {
     }
 
     /**
+     * 워치 다시 알림(1.2.8, 7003) — 시리즈 첫 슬롯에 7002보다 먼저 올려 아래에 두고, 폰을 쓰는 중 +1/+2분 슬롯에서는 제자리에서 다시 알린다.
+     * 워치에서도 끄기·5분 후를 누를 수 있게 같은 버튼을 단다. 닫기(스와이프)는 끄기가 아니다 — 7002가 그대로 남아 있으므로
+     * deleteIntent를 달지 않는다(슬롯 끝에 앱이 지울 때 끄기로 처리되면 안 된다).
+     */
+    private fun buildWatchPing(recordId: String, title: String, body: String, soundOn: Boolean, vibOn: Boolean, tone: String, whenMs: Long, channel: String, localOnly: Boolean, alert: Boolean): Notification {
+        val stopPi = servicePi(10, ACTION_STOP, recordId, title, body, soundOn, vibOn, tone)
+        val snoozePi = servicePi(11, ACTION_SNOOZE, recordId, title, body, soundOn, vibOn, tone)
+        return NotificationCompat.Builder(this, channel)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            // 누르면 7002와 같이 앱을 연다 — 울리는 중이면 울림 화면이 그 위에 다시 뜬다(전에는 눌러도 반응 없음)
+            .apply { openAppPi(recordId)?.let { setContentIntent(it) } }
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, AlarmLabels.stop(this), stopPi)
+            .addAction(android.R.drawable.ic_popup_reminder, AlarmLabels.snooze(this), snoozePi)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            // 방해 금지 '알람만 허용'에서도 막히지 않게 알람 분류(7002와 같음) — 없으면 mIntercept=true(12-09 32).
+            // 첫 슬롯을 조용히 하려고 setSilent를 쓰면 One UI가 7003을 7002 바로 옆으로 올려 7002가 접혔다 → 쓰지 않고 무진동 채널·localOnly로
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // 첫 슬롯은 폰에만 둔다 — 워치에는 7002 카드 하나만(한 번 진동). 조용한 슬롯 갱신 때 워치로 보낸다
+            .setLocalOnly(localOnly)
+            // 7002와 묶이지 않게 따로 그룹(자동 묶음으로 7002 모양이 바뀌지 않게)
+            .setGroup(WATCH_GROUP)
+            // 자리를 바꾸지 않게 처음 시각 그대로. 조용한 슬롯 갱신은 다시 알리고(alert), 글만 바꿀 때는 알리지 않는다
+            .setWhen(whenMs)
+            .setShowWhen(true)
+            .setOnlyAlertOnce(!alert)
+            // 혹시 정리를 놓쳐도 시리즈가 끝날 즈음 저절로 사라진다
+            .setTimeoutAfter(SERIES_SPAN_MS)
+            .addExtras(android.os.Bundle().apply { putString(AlarmScheduling.EXTRA_RECORD_ID, recordId) })
+            .build()
+    }
+
+    /**
      * 사용자가 보는 알람 알림. 상시(ongoing)가 아니므로 Wear OS 워치로 브릿지된다.
      * 워치/폰에서 "끄기"·"5분 후"를 누르거나 알림을 닫으면(스와이프) 이 서비스의 STOP/SNOOZE로 들어온다.
      */
@@ -780,11 +878,7 @@ class AlarmService : Service() {
         // 알림을 누르면 앱을 열고 이 일정 ID를 넘긴다(앱이 그 일정 상세 화면을 연다 — MalloAlarmModule.consumeOpenRecordId).
         // 아직 울리는 중이면 앱이 앞으로 오는 순간 울림 화면이 그 위에 다시 뜬다(MalloAlarmModule.OnActivityEntersForeground).
         // 울림이 끝난 뒤(다음 슬롯 대기 중)에 누르면 상세 화면만 열린다.
-        val launch = packageManager.getLaunchIntentForPackage(packageName)
-            ?.putExtra(AlarmScheduling.EXTRA_OPEN_RECORD_ID, recordId)
-        val openPi = launch?.let {
-            PendingIntent.getActivity(this, 13, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
+        val openPi = openAppPi(recordId)
         val b = NotificationCompat.Builder(this, if (vibOn) CHANNEL_ALERT_VIB else CHANNEL_ALERT)
             .setContentTitle(title)
             .setContentText(body)
@@ -820,6 +914,12 @@ class AlarmService : Service() {
         return b.build()
     }
 
+    /** 알림(7002·7003)을 누르면 앱을 열고 이 일정 ID를 넘긴다 — 같은 요청 번호(13)라 두 알림이 같은 인텐트를 쓴다 */
+    private fun openAppPi(recordId: String): PendingIntent? =
+        packageManager.getLaunchIntentForPackage(packageName)
+            ?.putExtra(AlarmScheduling.EXTRA_OPEN_RECORD_ID, recordId)
+            ?.let { PendingIntent.getActivity(this, 13, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+
     private fun hasMultipleDisplays(): Boolean =
         try { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).displays.size > 1 } catch (_: Exception) { false }
 
@@ -834,6 +934,8 @@ class AlarmService : Service() {
         stopRinging()
         releaseWakeLock()
         currentRinging = null
+        // 울리는 도중 서비스가 죽어도 워치 알림(7003)이 남지 않게 지운다(점검 WARN — 남으면 최대 4분)
+        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WATCH_ID) } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -893,6 +995,9 @@ class AlarmService : Service() {
         const val CHANNEL_ALERT_VIB = "mallo_alarm_alert_vib"
         const val NOTIFICATION_ID = 7001   // 서비스(상시) 알림
         const val ALERT_ID = 7002          // 사용자가 보는 알람 알림(워치로 브릿지)
+        const val WATCH_ID = 7003          // 워치 다시 알림(1.2.8) — 첫 슬롯에 7002 아래 자리를 잡고, 폰 사용 중 슬롯엔 제자리에서 다시 알림
+        const val CHANNEL_WATCH = "mallo_alarm_watch"
+        private const val WATCH_GROUP = "mallo_watch_ping"
         private const val COVER_WAIT_MS = 1_200L
         private const val COVER_RELAUNCH_INTERVAL_MS = 2_500L
         private const val KEEP_FRONT_INTERVAL_MS = 2_500L
@@ -924,10 +1029,16 @@ class AlarmService : Service() {
             try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    val mine = nm.activeNotifications.any {
-                        it.id == ALERT_ID && it.notification.extras?.getString(AlarmScheduling.EXTRA_RECORD_ID) == recordId
-                    }
-                    if (mine) nm.cancel(ALERT_ID)
+                    // 지우는 기준(1.2.8 점검 C): 미리 알림 하나(id#preN)를 끄면 정확히 그 알림만 — 같은 묶음의 본 알람 7002·7003은 남긴다.
+                    // 일정·반복 일정 전체(id)를 끄면 묶음 전부(미리 알림 id#preN, 반복 회차 id@날짜 포함) — 회차 7002가 남지 않게.
+                    // 지금 울리는 슬롯의 알림은 묶음 기준으로는 지우지 않는다(울리는 중 끄기는 stopEverything이 지운다 — 여기서 지우면
+                    // 울리는 7002·워치 재알림 자리가 사라진다). 정확히 같은 id의 7002는 예전처럼 지운다
+                    val ringing = currentRinging?.recordId
+                    val active = nm.activeNotifications
+                    val alertRid = active.firstOrNull { it.id == ALERT_ID }?.notification?.extras?.getString(AlarmScheduling.EXTRA_RECORD_ID)
+                    if (alertRid != null && (alertRid == recordId || (alertRid != ringing && AlarmScheduling.clearsNotif(recordId, alertRid)))) nm.cancel(ALERT_ID)
+                    val watchRid = active.firstOrNull { it.id == WATCH_ID }?.notification?.extras?.getString(AlarmScheduling.EXTRA_RECORD_ID)
+                    if (watchRid != null && watchRid != ringing && AlarmScheduling.clearsNotif(recordId, watchRid)) nm.cancel(WATCH_ID)
                 }
             } catch (_: Exception) {}
             val ids = (0..2).map { AlarmScheduling.expoKey(recordId, it) }.toMutableList()

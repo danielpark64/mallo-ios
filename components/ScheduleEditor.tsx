@@ -12,6 +12,7 @@ import { useFontScale, useTheme, type Palette } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { normalizeRemind } from '../lib/reminders';
 import type { Attachment, ScheduleRecord, TranscriptSegment } from '../lib/storage';
+import { deleteAudio } from '../lib/storage';
 import { holdClipRefs, ocrSupported, pickAttachments, recognizeText, saveClipboardImage } from '../lib/attachments';
 import { makeLinkAttachment, makeTextAttachment, readClipboard } from '../lib/clipImport';
 import { buildImportPreview, type ImportPreview } from '../lib/textImport';
@@ -23,6 +24,8 @@ import { useVoiceRecorder } from '../lib/useVoiceRecorder';
 import { NO_FILE_NOTICE } from '../lib/voiceCapture';
 import { notifyAudioLost } from '../lib/audioLostNotice';
 import { AlarmFields, DateTimeFields, minuteItemsWith, validEnd, type AlarmMode } from './ScheduleFields';
+import { MicStuck, useMicStuck } from './MicStuck';
+import { shouldStackNavTitle } from '../lib/navHeaderLayout';
 
 export type { AlarmMode };
 
@@ -111,6 +114,11 @@ export function ScheduleEditor({
   const C = useTheme();
   const styles = useMemo(() => makeStyles(C), [C]);
   const { scale: fontScale } = useFontScale();
+  // 머리줄 두 줄 판단용 잰 값(1.2.8 안 A) — 언어·글자 크기·화면 폭이 바뀌면 onLayout이 다시 불려 새로 판단
+  const [navW, setNavW] = useState<number | null>(null);
+  const [navCancelW, setNavCancelW] = useState<number | null>(null);
+  const [navSaveW, setNavSaveW] = useState<number | null>(null);
+  const [navTitleW, setNavTitleW] = useState<number | null>(null);
   const { t, lang } = useT();
   const [content, setContent] = useState('');
   const [date, setDate]       = useState(new Date());
@@ -157,6 +165,8 @@ export function ScheduleEditor({
   const appendVoice = useVoiceRecorder();
   const player = useSharedPlayer();
   const [appendRecording, setAppendRecording] = useState(false);
+  // '준비 중…'이 8초를 넘으면 안내와 [설정 열기](1.2.8)
+  const appendStuck = useMicStuck(appendRecording && !appendVoice.listening && !appendVoice.sttBlocked);
   const [appendCapture, setAppendCapture] = useState<AppendResult | null>(null);
 
   // 키보드가 올라오면 날짜·시간·알림 칸을 접어 내용 칸이 키보드 위에 온전히 보이게 한다
@@ -219,10 +229,14 @@ export function ScheduleEditor({
     }
     if (voiceBusyRef.current) return;
     voiceBusyRef.current = true;
+    stoppingRef.current = true;
     try {
       const res = await appendVoice.stop();
       if (res.audioLost && res.transcript) notifyAudioLost();
       if (res.transcript) {
+        // 새 녹음으로 바뀐 앞 녹음의 임시 파일은 더 쓰지 않으므로 지운다(저장-부하 규칙). 아직 저장 전이라 일정이 가리키지 않는다
+        const replaced = prevTakeRef.current?.capture.uri;
+        if (replaced && replaced !== res.uri) deleteAudio(replaced);
         prevTakeRef.current = null;
         setAppendCapture({
           content: res.transcript,
@@ -240,8 +254,20 @@ export function ScheduleEditor({
       restorePrevTake();
     } finally {
       setAppendRecording(false);
+      stoppingRef.current = false;
       voiceBusyRef.current = false;
     }
+  };
+
+  // 녹음 중 [취소](1.2.8): 녹음·받아 적은 글을 버리고 녹음 전 상태로 — 메인 시트 cancelRecording과 같은 방식(voice.cancel).
+  // 준비 중(시작 처리 중)에도 누를 수 있어야 마이크 멈춤 안내의 "[취소]를 누르고 다시"가 맞다 → 시작 연타 막이(voiceBusyRef)는 보지 않는다.
+  // cancel()이 runId를 올려 늦게 끝나는 start()가 녹음기를 켜지 않게 하고, 생긴 임시 녹음 파일도 지운다(lib/useVoiceRecorder.ts)
+  const stoppingRef = useRef(false);
+  const cancelAppendVoice = async () => {
+    if (!appendRecording || stoppingRef.current) return; // [■ 완료] 처리 중이면 그쪽 결과를 따른다
+    try { await appendVoice.cancel(); } catch {}
+    setAppendRecording(false);
+    restorePrevTake(); // 다시 녹음하던 중이면 앞 녹음과 그 글을 되돌린다
   };
 
   // 에디터 닫힐 때 녹음 정리
@@ -485,6 +511,7 @@ export function ScheduleEditor({
   const voiceActive = appendRecording;
 
   const navTitle = t(appendMode ? '내용 추가' : '새 일정');
+  const navStacked = shouldStackNavTitle({ navWidth: navW, cancelWidth: navCancelW, saveWidth: navSaveW, titleWidth: navTitleW });
   // 내용 칸은 글자 크기에 맞춰 최소 4줄 — 화면이 모자라면 칸을 줄이지 않고 화면 전체가 스크롤된다
   const inputMinHeight = Math.round(4 * 24 * fontScale + 28);
 
@@ -496,16 +523,27 @@ export function ScheduleEditor({
       <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         {/* 상단 네비게이션 */}
-        <View style={styles.navBar}>
-          <TouchableOpacity style={styles.navBtn} onPress={onClose}>
-            <Text style={styles.navCancelText}>{t('취소')}</Text>
-          </TouchableOpacity>
-          <Text style={styles.navTitle} numberOfLines={1}>{navTitle}</Text>
-          <View style={styles.navRight}>
-            <TouchableOpacity style={styles.navBtn} onPress={handleSave}>
-              <Text style={styles.navSaveText}>{t('저장')}</Text>
-            </TouchableOpacity>
+        {/* 1.2.8 안 A: 제목이 한 줄에 안 들어가면(독일어·프랑스어 '아주 크게' 등) 제목만 아랫줄로 내린다.
+            들어가면 지금과 똑같은 한 줄. 재기 전에는 제목을 보이지 않게 둬서 겹쳤다 바뀌는 깜빡임을 막는다 */}
+        <View style={navStacked ? styles.navWrapStacked : undefined}>
+          {/* 제목 한 줄 폭을 재는 보이지 않는 글(넓은 칸 안에서 줄바꿈 없이) */}
+          <View style={styles.navProbeBox} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <Text style={styles.navTitleProbe} numberOfLines={1} onLayout={(e) => setNavTitleW(e.nativeEvent.layout.width)}>{navTitle}</Text>
           </View>
+          <View style={[styles.navBar, navStacked && styles.navBarNoBorder]} onLayout={(e) => setNavW(e.nativeEvent.layout.width)}>
+            <TouchableOpacity style={styles.navBtn} onPress={onClose} onLayout={(e) => setNavCancelW(e.nativeEvent.layout.width)}>
+              <Text style={styles.navCancelText}>{t('취소')}</Text>
+            </TouchableOpacity>
+            {navStacked ? null : (
+              <Text style={[styles.navTitle, navStacked == null && styles.navTitleHidden]} numberOfLines={1}>{navTitle}</Text>
+            )}
+            <View style={styles.navRight}>
+              <TouchableOpacity style={styles.navBtn} onPress={handleSave} onLayout={(e) => setNavSaveW(e.nativeEvent.layout.width)}>
+                <Text style={styles.navSaveText}>{t('저장')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+          {navStacked ? <Text style={styles.navTitleStacked} numberOfLines={2}>{navTitle}</Text> : null}
         </View>
 
         {appendMode && !kbOpen ? (
@@ -575,7 +613,8 @@ export function ScheduleEditor({
           <View style={styles.contentArea}>
             <View style={styles.contentLabelRow}>
               <Text style={styles.label}>{t(appendMode ? '추가할 내용' : '내용')}</Text>
-              {appendRecording && (
+              {appendRecording && appendStuck && <MicStuck compact />}
+              {appendRecording && !appendStuck && (
                 <Text style={styles.sttHint} accessibilityLiveRegion="polite">
                   {appendVoice.listening
                     ? `${t('🎙 지금 말씀하세요')} · ${formatDuration(Math.floor((appendVoice.recorderState.durationMillis ?? 0) / 1000))}`
@@ -590,6 +629,19 @@ export function ScheduleEditor({
             </View>
             {/* 말하기 막대 — 누르기 전: 화면 폭 전체의 빨간 "눌러서 말하기" / 녹음 중: 같은 자리에 파형 + "■ 완료" */}
             {!(kbOpen && !voiceActive) && (
+              <View style={styles.voiceRow}>
+              {/* 녹음 중에만 [취소] — 막대(■ 완료) 밖 형제로 두어 겹쳐 눌리지 않게 (시안 docs/mockup-1.2.8-cancel.html) */}
+              {voiceActive && (
+                <TouchableOpacity
+                  style={styles.voiceCancelBtn}
+                  testID="editor-mic-cancel"
+                  accessibilityRole="button"
+                  accessibilityLabel={t('취소')}
+                  onPress={cancelAppendVoice}
+                >
+                  <Text style={styles.voiceCancelText}>{t('취소')}</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 style={[styles.voiceBar, voiceActive && styles.voiceBarOn]}
                 testID="editor-mic"
@@ -612,6 +664,7 @@ export function ScheduleEditor({
                   </>
                 )}
               </TouchableOpacity>
+              </View>
             )}
             {/* 새 일정: 복사한 글·사진 속 글자로 만들기 */}
             {!record && !appendMode && !voiceActive && (
@@ -740,6 +793,16 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   navCancelText: { color: C.textSub, fontSize: 16, fontWeight: '600' },
   navSaveText: { color: C.red, fontSize: 16, fontWeight: '700' },
   navTitle: { position: 'absolute', left: 60, right: 60, textAlign: 'center', color: C.text, fontSize: 16, fontWeight: '700' },
+  // 1.2.8 안 A — 두 줄 머리: 아래 선은 제목 줄 아래로, 아랫줄 제목은 가운데·좌우 16·아래 10·줄높이 1.3배·최대 2줄
+  navWrapStacked: { borderBottomWidth: 1, borderBottomColor: C.border },
+  navBarNoBorder: { borderBottomWidth: 0 },
+  navTitleHidden: { opacity: 0 },
+  navTitleStacked: {
+    textAlign: 'center', color: C.text, fontSize: 16, fontWeight: '700', lineHeight: 16 * 1.3,
+    paddingHorizontal: 16, paddingTop: 0, paddingBottom: 10,
+  },
+  navProbeBox: { position: 'absolute', left: 0, top: 0, width: 4000, flexDirection: 'row', opacity: 0 },
+  navTitleProbe: { fontSize: 16, fontWeight: '700' },
   navRight: { flexDirection: 'row', alignItems: 'center' },
 
   section: { paddingHorizontal: 20, paddingBottom: 8 },
@@ -769,11 +832,20 @@ const makeStyles = (C: Palette) => StyleSheet.create({
     color: C.text, fontSize: 17, lineHeight: 24,
     borderWidth: 1, borderColor: C.border,
   },
+  // 막대 줄: [취소](녹음 중만) + 막대. 간격 12 — 메인 녹음 시트 sheetBtns와 같다
+  voiceRow: { flexDirection: 'row', gap: 12, marginBottom: 10 },
   voiceBar: {
+    flex: 1, minWidth: 0,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
-    minHeight: 54, borderRadius: 16, marginBottom: 10, paddingHorizontal: 16,
+    minHeight: 54, borderRadius: 16, paddingHorizontal: 16,
     backgroundColor: C.red,
   },
+  // [취소] — 메인 시트 cancelBtn과 같은 색·글자, 높이·모서리는 옆 막대와 같게. 폭은 글자를 따른다(독일어 'Abbrechen'이 잘리지 않게)
+  voiceCancelBtn: {
+    minWidth: 96, paddingHorizontal: 16, flexShrink: 0, minHeight: 54, borderRadius: 16,
+    backgroundColor: C.surfaceHigh, alignItems: 'center', justifyContent: 'center',
+  },
+  voiceCancelText: { color: C.textSub, fontSize: 16, fontWeight: '600' },
   voiceBarOn: { backgroundColor: C.surface, borderWidth: 2, borderColor: C.red, justifyContent: 'space-between' },
   voiceBarText: { color: C.onAccent, fontSize: 17, fontWeight: '800' },
   voiceBarWave: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

@@ -11,6 +11,7 @@ import {
   useSpeechRecognitionEvent,
   type SetCategoryOptions,
 } from 'expo-speech-recognition';
+import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import type { TranscriptSegment } from './storage';
 import { sttLang } from './sttLang';
@@ -49,10 +50,29 @@ export const STT_IOS_CATEGORY: SetCategoryOptions = {
 /** 녹음 중 녹음기가 멈춘 것을 보고 다시 켜는 최대 횟수 (계속 실패하면 저장 때 빈 녹음 검사가 알린다) */
 const MAX_RECORDER_REVIVES = 3;
 
+/**
+ * 녹음기 생성·준비에 **똑같이** 쓰는 설정. 준비(prepareToRecordAsync)에 옵션을 넘겨야 iOS expo-audio가 녹음마다 새 파일
+ * (recording-<UUID>.m4a)을 만든다 — 옵션 없이 부르면 같은 경로를 다시 써서 "다시 녹음"이 앞 녹음 파일을 덮어쓰고,
+ * [취소]가 그 파일을 지워 되돌린 앞 녹음 ▶가 빈 경로를 가리켰다(1.2.8 점검 A). Android도 옵션이 같으므로 결과는 같다
+ */
+export const RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
+
 export function useVoiceRecorder(opts?: { fileRecording?: boolean }) {
   // Android 12 이하: 녹음기와 음성 인식기가 마이크를 같이 못 써서 인식만 돌린다 (lib/voiceCapture.ts 참고)
   const fileRecording = opts?.fileRecording ?? canRecordFileWhileRecognizing();
-  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
+  const recorder = useAudioRecorder(RECORDING_OPTIONS);
+  // stop()이 화면에 넘긴 녹음 경로 — 화면이 들고 있으므로(다시 녹음 [취소] 때 되돌리는 앞 녹음 등) cancel이 절대 지우지 않는다
+  const handedOutRef = useRef<Set<string>>(new Set());
+  // 이번 준비로 생긴 녹음 파일 — 취소하면 이것만 지운다
+  const takeUriRef = useRef<string | null>(null);
+  // 쓰지 않을 임시 녹음 파일 지우기(저장-부하 규칙). 화면에 넘긴 경로는 지우지 않는다
+  const discardTake = (uri: string | null) => {
+    if (!uri || handedOutRef.current.has(uri)) return;
+    try { const f = new File(uri); if (f.exists) f.delete(); } catch {}
+  };
+  const releaseAudioMode = async () => {
+    try { await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, shouldRouteThroughEarpiece: false }); } catch {}
+  };
   // expo-audio의 useAudioRecorderState는 녹음 중이 아닐 때도 계속 네이티브를 폴링한다(배터리 낭비).
   // 여기서는 녹음 중에만 100ms마다 상태를 읽고, 끝나면 폴링을 멈춘다.
   const [fileState, setFileState] = useState<VoiceRecorderState>({ isRecording: false, durationMillis: 0 });
@@ -226,13 +246,28 @@ export function useVoiceRecorder(opts?: { fileRecording?: boolean }) {
     await waitAudioSettled();
     if (run !== runIdRef.current) return;
     if (fileRecording) {
+      takeUriRef.current = null;
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldRouteThroughEarpiece: false });
-      await recorder.prepareToRecordAsync();
-      // 준비하는 사이 취소됐으면(화면을 닫음) 녹음을 켜지 않는다 — 안 그러면 화면 없이 마이크만 돈다
+      // 세션을 켜는 사이 취소됐으면 준비하지 않는다(1.2.8 점검 B)
+      if (run !== runIdRef.current) { await releaseAudioMode(); return; }
+      try {
+        await recorder.prepareToRecordAsync(RECORDING_OPTIONS);
+      } catch (e) {
+        if (run !== runIdRef.current) { await releaseAudioMode(); return; } // 취소와 겹쳐 실패 — 이미 끝난 녹음
+        // Android: 앞에서 준비만 되고 해제되지 않은 녹음기가 남으면 AudioRecorderAlreadyPreparedException → 해제하고 한 번 더
+        try { await recorder.stop(); } catch {}
+        await recorder.prepareToRecordAsync(RECORDING_OPTIONS);
+      }
+      // 준비하는 사이 취소됐으면(화면을 닫음·[취소]) 녹음을 켜지 않는다 — 안 그러면 화면 없이 마이크만 돈다.
+      // 준비된 녹음기는 바로 해제한다(Android는 남겨 두면 다음 준비가 AlreadyPrepared로 실패해 마이크가 안 켜짐 — 점검 B),
+      // 준비로 생긴 빈 파일도 지운다
       if (run !== runIdRef.current) {
-        try { await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, shouldRouteThroughEarpiece: false }); } catch {}
+        try { await recorder.stop(); } catch {}
+        discardTake(recorder.uri);
+        await releaseAudioMode();
         return;
       }
+      takeUriRef.current = recorder.uri;
       recorder.record();
       recordingRef.current = true;
       startedRef.current = true;
@@ -258,6 +293,9 @@ export function useVoiceRecorder(opts?: { fileRecording?: boolean }) {
   };
 
   const cancel = async () => {
+    // 이번 녹음이 실제로 켜졌을 때만 이번 파일을 지운다 — 준비 중 취소는 start()가 준비를 마친 뒤 스스로 정리한다
+    const take = fileRecording && startedRef.current ? takeUriRef.current : null;
+    takeUriRef.current = null;
     runIdRef.current++;
     startedRef.current = false;
     sttActiveRef.current = false;
@@ -268,7 +306,10 @@ export function useVoiceRecorder(opts?: { fileRecording?: boolean }) {
       stopPoll();
       setFileState({ isRecording: false, durationMillis: 0 });
       try { await recorder.stop(); } catch {}
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, shouldRouteThroughEarpiece: false });
+      await releaseAudioMode();
+      // 취소한 녹음은 어디에도 저장하지 않으므로 임시 파일을 바로 지운다(저장-부하 규칙 — 남기지 않는다).
+      // 화면이 들고 있는 앞 녹음 경로(handedOut)는 지우지 않는다(점검 A 안전장치)
+      discardTake(take);
     } else {
       finishSttOnly();
     }
@@ -299,11 +340,13 @@ export function useVoiceRecorder(opts?: { fileRecording?: boolean }) {
       await recorder.stop();
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, shouldRouteThroughEarpiece: false });
       uri = recorder.uri;
+      takeUriRef.current = null;
       // 파일은 있는데 소리가 비었으면(녹음기가 중간에 멈춤) 무음 ▶가 저장되지 않게 버리고 화면에 알린다.
       // 길이는 녹음기 값이 멈춘 시점에 머물 수 있으므로 실제 흐른 시간과 큰 쪽으로 본다.
       const elapsedSec = recordStartAtRef.current ? (Date.now() - recordStartAtRef.current) / 1000 : 0;
       if (uri && recordedFileIsEmpty(uri, Math.max(durationMs / 1000, elapsedSec))) {
         console.warn('빈 녹음 감지 — 소리 없이 글만 저장', { durationMs, elapsedSec, revives: revivesRef.current });
+        discardTake(uri); // 버린 빈 파일은 남기지 않는다
         uri = null;
         audioLost = true;
       }
@@ -335,6 +378,7 @@ export function useVoiceRecorder(opts?: { fileRecording?: boolean }) {
     }
     setLiveText('');
     liveTextRef.current = '';
+    if (uri) handedOutRef.current.add(uri);
     return { uri: uri ?? null, transcript, durationSec, segments, audioLost };
   };
 

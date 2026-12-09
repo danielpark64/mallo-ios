@@ -484,8 +484,6 @@ export const FR: Record<string, string> = {
   '다음 일정으로 가기': 'Aller au prochain événement',
   '수수여행, 그냥 떠나면 돼요': 'En route avec SusuTravel',
   '채널 바로가기': 'Voir la chaîne',
-  '교대근무라면 교대알람': 'En horaires décalés ? Shift Alarm',
-  '근무표대로 울리는 알람 앱 보러 가기': 'Voir l’appli d’alarmes qui suit votre planning',
   '말하는 사진첩': 'Albummory',
   '폰 사진이 저절로 사진첩으로': 'Vos photos deviennent des albums toutes seules',
   '개발자 응원하기': 'Soutenir le développeur',
