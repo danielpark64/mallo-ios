@@ -26,6 +26,7 @@ import { notifyAudioLost } from '../lib/audioLostNotice';
 import { AlarmFields, DateTimeFields, minuteItemsWith, validEnd, type AlarmMode } from './ScheduleFields';
 import { MicStuck, useMicStuck } from './MicStuck';
 import { shouldStackNavTitle } from '../lib/navHeaderLayout';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 export type { AlarmMode };
 
@@ -160,6 +161,9 @@ export function ScheduleEditor({
   };
   // 닫을 때 저장하지 않은 붙여넣기 첨부는 버린다
   const onClose = () => { discardImport(); onCloseProp(); };
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다)
+  // 쓰던 내용은 저장하지 않는다(알람 우선 — 교대알람과 같은 규칙)
+  useCloseOnRinging(visible, onClose);
 
   // ── 녹음 — 메인과 동일하게 오디오+전사+구간타임스탬프를 실제로 캡처 ─────────
   const appendVoice = useVoiceRecorder();

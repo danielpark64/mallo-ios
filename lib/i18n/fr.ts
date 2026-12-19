@@ -24,6 +24,7 @@ export const FR: Record<string, string> = {
   '5분 후 다시': 'Répéter dans 5 min',
   // 울림 카드(1.2.3, lib/ringCard.ts)
   '끄기': 'Arrêter',
+  '밀어서 끄기': 'Glisser pour arrêter', // 1.2.9 밀어서 끄기(교대알람 원문)
   '지금 · 일정 시간': 'Maintenant · Heure prévue',
   '다시 알림': 'Rappel répété',
   '{label} 알림': '{label}',

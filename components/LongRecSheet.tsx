@@ -15,6 +15,7 @@ import { charCount, clock, type LongPara } from '../lib/longTranscript';
 import { sttBlockedNotice } from '../lib/sttErrors';
 import { useTheme, type Palette } from '../lib/theme';
 import { onDeviceSupported, useLongRecorder } from '../lib/useLongRecorder';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 export function LongRecSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const C = useTheme();
@@ -79,6 +80,9 @@ export function LongRecSheet({ visible, onClose }: { visible: boolean; onClose: 
       { text: '끝내고 저장', onPress: async () => { await handleStop(); setOpenId(null); onClose(); } },
     ]);
   };
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다)
+  // 녹음 중이면 끝내고 저장한 뒤 닫는다(긴 녹음을 잃지 않게 — askClose의 '끝내고 저장'과 같다)
+  useCloseOnRinging(visible, () => { void (async () => { if (rec.recording) await handleStop(); setOpenId(null); onClose(); })(); });
 
   const handleDelete = (r: LongRec) => {
     Alert.alert('이 녹음을 지울까요?', '녹음 파일과 글이 모두 지워지고 되돌릴 수 없어요.', [

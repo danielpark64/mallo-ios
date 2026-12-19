@@ -10,6 +10,7 @@ import { useT } from '../lib/i18n';
 import { useTheme, type Palette } from '../lib/theme';
 import { remindLabel } from '../lib/reminders';
 import { canArmShared, whenText, type SharedSchedule } from '../lib/sendSchedule';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 export function ReceiveSheet({
   visible,
@@ -25,6 +26,8 @@ export function ReceiveSheet({
   onAccept: (alarmOn: boolean) => void;
   onReject: () => void;
 }) {
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 훅이라 조건부 return보다 먼저
+  useCloseOnRinging(visible, onReject); // 받은 링크는 다시 누르면 다시 열린다
   const C = useTheme();
   const s = useMemo(() => makeStyles(C), [C]);
   const insets = useSafeAreaInsets();

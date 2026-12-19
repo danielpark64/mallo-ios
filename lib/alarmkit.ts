@@ -35,8 +35,14 @@ type Native = {
   cancelKeys(keys: string[]): Promise<number>;
   cancelForRecord(recordId: string): Promise<number>;
   cancelAll(keepBaseRecordIds: string[], rearmBaseRecordIds: string[]): Promise<number>;
-  listScheduled(): Promise<{ id: string; key: string; recordId: string; state: string; when: number | null }[]>;
+  listScheduled(): Promise<AlarmKitListItem[]>;
+  // 1.2.9 앱 안 울림 끄기(옛 빌드 네이티브엔 없을 수 있어 선택)
+  stopAlerting?(ids: string[]): Promise<number>;
+  snoozeAlerting?(ids: string[]): Promise<number>;
+  addListener?(event: 'onAlarmsUpdated', cb: () => void): { remove(): void };
+  dismissPresented?(): Promise<boolean>;
 };
+export type AlarmKitListItem = { id: string; key: string; recordId: string; state: string; when: number | null; snz?: boolean };
 
 function getNative(): Native | null {
   if (Platform.OS !== 'ios') return null;
@@ -128,8 +134,48 @@ export function cancelAllAlarmKit(keepBaseRecordIds: string[] = [], rearmBaseRec
   return serial(() => native.cancelAll(keepBaseRecordIds, rearmBaseRecordIds)).catch(() => 0);
 }
 
-export function listAlarmKit(): Promise<{ id: string; key: string; recordId: string; state: string; when: number | null }[]> {
+export function listAlarmKit(): Promise<AlarmKitListItem[]> {
   const native = getNative();
   if (!native) return Promise.resolve([]);
   return serial(() => native.listScheduled()).catch(() => []);
+}
+
+// ── 1.2.9(12-12) 울리는 중 앱을 열 때 — 앱 안에서 끄기(고친버그-공통 87 ②, 교대알람 116a5a2·d9a142c) ──────────────
+/** 목록을 못 읽으면 null(빈 목록과 구분 — 못 읽었을 때 울림 상태를 지우지 않게) */
+export function listAlarmKitOrNull(): Promise<AlarmKitListItem[] | null> {
+  const native = getNative();
+  if (!native) return Promise.resolve(null);
+  return serial(() => native.listScheduled()).catch(() => null);
+}
+
+/** 울리는 AlarmKit 예약을 멈춘다(AlarmManager.stop). 반환: 성공한 개수 */
+export function stopAlarmKitAlerting(ids: string[]): Promise<number> {
+  const native = getNative();
+  if (!native?.stopAlerting || ids.length === 0) return Promise.resolve(0);
+  return serial(() => native.stopAlerting!(ids)).catch(() => 0);
+}
+
+/** 울리는 AlarmKit 예약을 5분 뒤로(AlarmManager.countdown — 시스템 화면의 [5분 후 다시]와 같다). 반환: 성공한 개수 */
+export function snoozeAlarmKitAlerting(ids: string[]): Promise<number> {
+  const native = getNative();
+  if (!native?.snoozeAlerting || ids.length === 0) return Promise.resolve(0);
+  return serial(() => native.snoozeAlerting!(ids)).catch(() => 0);
+}
+
+/** 앱이 앞에 있는 동안 AlarmKit 상태가 바뀔 때(울림 시작·끝) 부른다. 반환: 구독 해제 함수 */
+export function onAlarmKitUpdated(cb: () => void): () => void {
+  const native = getNative();
+  if (!native?.addListener) return () => {};
+  try {
+    if (!native.isAvailable()) return () => {};
+    const sub = native.addListener('onAlarmsUpdated', cb);
+    return () => sub.remove();
+  } catch {
+    return () => {};
+  }
+}
+
+/** 울림 카드를 띄우기 전에 앱 위에 떠 있는 네이티브 창(Alert·공유 창 등)을 닫는다. 반환: 닫은 창이 있었는지. 예약과 무관해 직렬 큐를 거치지 않는다 */
+export async function dismissPresentedForRinging(): Promise<boolean> {
+  try { return (await getNative()?.dismissPresented?.()) === true; } catch { return false; }
 }

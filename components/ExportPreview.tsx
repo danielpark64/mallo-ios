@@ -9,6 +9,7 @@ import { useTheme, type Palette } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { copyRecords, docSubtitle, exportRecordsPdf, exportRecordsTxt, recordRows, recordsToText } from '../lib/exportUtils';
 import type { ScheduleRecord } from '../lib/storage';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 export type ExportKind = 'txt' | 'pdf';
 
@@ -23,6 +24,8 @@ export function ExportPreview({
   records: ScheduleRecord[];
   onClose: () => void;
 }) {
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 훅이라 조건부 return보다 먼저
+  useCloseOnRinging(visible, onClose);
   const C = useTheme();
   const s = useMemo(() => makeStyles(C), [C]);
   const { t } = useT();

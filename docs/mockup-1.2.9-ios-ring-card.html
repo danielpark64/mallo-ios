@@ -1,0 +1,72 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>세이람 1.2.9 — iOS 앱 안 알람 울림 카드</title><style>
+body{margin:0;padding:26px;background:#fff;font-family:-apple-system,"Apple SD Gothic Neo",sans-serif;color:#191F28;width:1500px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:26px 0 10px}p{margin:0 0 10px;color:#4E5968;font-size:14px;line-height:1.55;max-width:1150px}
+.rowp{display:flex;gap:22px;align-items:flex-start}.col .tag{font-weight:800;font-size:15px;margin-bottom:6px}.col .cap{font-size:13px;color:#4E5968;margin-top:6px;line-height:1.5}
+.wrap{overflow:hidden;border-radius:30px;box-shadow:0 0 0 1px #D9DDE2,0 6px 20px rgba(0,0,0,.08)}
+.ph{position:relative;overflow:hidden;zoom:.8}
+.app{position:absolute;inset:0;padding:64px 18px 0}
+.app.dk{background:#0E0E15;color:#F4F4FF}.app.lt{background:#F2F3F8;color:#15172A}
+.app h4{font-size:26px;margin:0 0 14px}.app .c{height:74px;border-radius:16px;margin-bottom:10px}.app.dk .c{background:#232334}.app.lt .c{background:#fff}
+.dim{position:absolute;inset:0;background:rgba(5,8,20,.55);display:flex;align-items:center;justify-content:center}
+.card{border-radius:26px;background:radial-gradient(120% 90% at 50% 0,#27325f 0,#0b1026 100%);box-shadow:0 20px 50px rgba(0,0,0,.5);padding:22px 18px 20px;display:flex;flex-direction:column;align-items:center;color:#fff;text-align:center;box-sizing:border-box}
+.ar{display:flex;align-items:center;gap:7px;color:#b8c4ff;font-weight:600}.ar i{width:20px;height:20px;border-radius:5px;background:#14142f;display:flex;align-items:center;justify-content:center;font-style:normal;color:#ff6b5e;font-weight:900;font-size:13px}
+.band{margin-top:10px;border-radius:12px;padding:5px 12px;font-weight:700;background:#f59e0b;color:#1a1300;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}.band.b{background:#3b82f6;color:#fff}
+.time{margin-top:8px;font-weight:800;letter-spacing:-.5px;white-space:nowrap}.time small{font-size:.45em;font-weight:700;opacity:.85;margin-right:4px}
+.date{margin-top:2px;color:#aaaabb;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.txt{margin-top:10px;line-height:1.15;align-self:stretch;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.stop{border-radius:50%;background:#3b82f6;display:flex;align-items:center;justify-content:center;font-weight:700;box-shadow:0 0 0 8px rgba(59,130,246,.22),0 0 0 16px rgba(59,130,246,.09);margin-top:34px;line-height:1.1;padding:0 4px;box-sizing:border-box}
+.snz{margin-top:38px;color:#b8c4ff;background:rgba(255,255,255,.08);border-radius:16px;padding:7px 16px;white-space:nowrap}
+.hit{outline:2px dashed #60a5fa;outline-offset:var(--o,6px)}
+.note{background:#F2F4F6;border-radius:12px;padding:12px 16px;font-size:14px;line-height:1.6;margin-top:16px;max-width:1150px}
+table{border-collapse:collapse;font-size:13.5px}td,th{border-bottom:1px solid #E5E8EB;padding:6px 10px;text-align:left;vertical-align:top}th{color:#4E5968;font-weight:600}
+</style>
+<h1>세이람 1.2.9 — iOS 앱 안 알람 울림 카드</h1>
+<p>사용자 12-12 "고치자"(세이람 창이 전함). iOS에서 알람이 울리는 중 앱을 열면 시스템 끄기 화면이 사라질 수 있어, 앱 안에 끄기·5분 후 다시 카드를 띄운다. 모양은 세이람 Android 울림 화면(AlarmRingActivity)과 같게 했다. 파란 점선은 누르는 자리 표시 — <b>실제 화면에는 안 나온다.</b> 뒤에 깔린 앱 화면은 자리만 그린 것.</p>
+<div class="rowp">
+<div class="col"><div class="tag">① 한국어 · 다크 화면 위</div><div class="wrap" style="width:314.40000000000003px;height:681.6px"><div class="ph" style="width:393px;height:852px"><div class="app dk"><h4>오늘</h4><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div></div><div class="dim"><div class="card" style="width:330px"><div class="ar" style="font-size:13.0px"><i>S</i>세이람</div>
+<div class="band " style="font-size:12.0px">지금 · 일정 시간</div>
+<div class="time" style="font-size:38.0px"><small>오후</small>3:00</div>
+<div class="date" style="font-size:12.0px">오늘 · 12월 12일 금요일</div>
+<div class="txt" style="font-size:16.0px;-webkit-line-clamp:4">치과 정기 검진 — 보험증 챙기기</div>
+<div class="stop " style="width:68px;height:68px;font-size:14.0px;--o:18px">끄기</div>
+<div class="snz " style="font-size:12.0px;--o:4px">5분 후 다시</div></div></div></div></div><div class="cap" style="width:314.40000000000003px">정각 알람 — 주황 띠 "지금 · 일정 시간". 뒤 화면은 어둡게 덮이고 눌리지 않는다.</div></div>
+<div class="col"><div class="tag">② 한국어 · 라이트 화면 위</div><div class="wrap" style="width:314.40000000000003px;height:681.6px"><div class="ph" style="width:393px;height:852px"><div class="app lt"><h4>오늘</h4><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div></div><div class="dim"><div class="card" style="width:330px"><div class="ar" style="font-size:13.0px"><i>S</i>세이람</div>
+<div class="band b" style="font-size:12.0px">30분 전 알림</div>
+<div class="time" style="font-size:38.0px"><small>오후</small>3:00</div>
+<div class="date" style="font-size:12.0px">오늘 · 12월 12일 금요일</div>
+<div class="txt" style="font-size:16.0px;-webkit-line-clamp:4">아버지 병원 모시고 가기. 주차권 꼭 받아 오기, 처방전도 챙기기</div>
+<div class="stop hit" style="width:68px;height:68px;font-size:14.0px;--o:18px">끄기</div>
+<div class="snz hit" style="font-size:12.0px;--o:4px">5분 후 다시</div></div></div></div></div><div class="cap" style="width:314.40000000000003px">미리 알림 — 파랑 띠. 카드는 라이트에서도 같은 어두운 남색(울림은 늘 같은 모양). 점선 = 누르는 자리.</div></div>
+<div class="col"><div class="tag">③ 아이폰 SE · 독일어 · 아주 크게(1.45배)</div><div class="wrap" style="width:300.0px;height:533.6px"><div class="ph" style="width:375px;height:667px"><div class="app dk"><h4>오늘</h4><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div></div><div class="dim"><div class="card" style="width:315px"><div class="ar" style="font-size:18.8px"><i>S</i>SayRam</div>
+<div class="band " style="font-size:17.4px">Jetzt · Terminzeit</div>
+<div class="time" style="font-size:55.1px">15:00</div>
+<div class="date" style="font-size:17.4px">Heute · Freitag, 12. Dezember</div>
+<div class="txt" style="font-size:23.2px;-webkit-line-clamp:2">Zahnarzt – Vorsorgeuntersuchung, Versichertenkarte mitnehmen und Parkschein nicht vergessen</div>
+<div class="stop " style="width:76px;height:76px;font-size:16px;--o:18px">Aus</div>
+<div class="snz " style="font-size:17.4px;--o:4px">In 5 Min. erneut</div></div></div></div></div><div class="cap" style="width:300.0px">글자가 1.45배여도 한 화면에 들어온다. 일정 글은 2줄로 줄이고 끄기 원은 76으로 키움. 날짜는 한 줄 말줄임.</div></div>
+<div class="col"><div class="tag">④ 아이폰 SE · 프랑스어 · 보통</div><div class="wrap" style="width:300.0px;height:533.6px"><div class="ph" style="width:375px;height:667px"><div class="app lt"><h4>오늘</h4><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div></div><div class="dim"><div class="card" style="width:315px"><div class="ar" style="font-size:13.0px"><i>S</i>SayRam</div>
+<div class="band " style="font-size:12.0px">Maintenant · heure prévue</div>
+<div class="time" style="font-size:38.0px">15:00</div>
+<div class="date" style="font-size:12.0px">Aujourd'hui · vendredi 12 décembre</div>
+<div class="txt" style="font-size:16.0px;-webkit-line-clamp:4">Dentiste — contrôle annuel</div>
+<div class="stop " style="width:68px;height:68px;font-size:14.0px;--o:18px">Arrêter</div>
+<div class="snz " style="font-size:12.0px;--o:4px">Rappeler dans 5 min</div></div></div></div></div><div class="cap" style="width:300.0px">끄기 원 안 글은 짧은 말(Android와 같은 짧은 글)을 쓰고, 2줄까지.</div></div>
+</div>
+<div class="note"><b>안은 하나</b>다 — "Android 울림 화면과 같은 모양"이 요청이라 여러 안을 내지 않았다. iOS에 맞춰 달라진 것은 넷: ① 누르는 자리를 44 이상으로 넓힘 ② 큰 글자(1.3·1.45배)에서 줄 수와 원 크기 ③ 뒤 화면 덮기 ④ 닫는 길은 끄기·5분 후 다시 둘뿐.</div>
+<h2>값</h2>
+<table><tr><th>항목</th><th>값</th></tr>
+<tr><td>덮개</td><td>화면 전체 rgba(5,8,20,.55). 뒤 화면은 눌리지 않고, 덮개를 눌러도·쓸어도 닫히지 않는다. 다른 창·시트·새 버전 안내보다 위(가장 위).</td></tr>
+<tr><td>카드</td><td>가운데. 폭 = 화면 폭의 84%(최대 400). 모서리 26. 바탕: 위 가운데에서 퍼지는 둥근 그러데이션 #27325f → #0b1026. 그림자 0 20 50 검정 50%. 안쪽 위 22·좌우 18·아래 20. 라이트·다크 같은 모양.</td></tr>
+<tr><td>① 앱 줄</td><td>앱 아이콘 20(모서리 5) + 7 + 앱 이름 13/600 #b8c4ff, 1줄.</td></tr>
+<tr><td>② 띠</td><td>위 10. 글 12/700, 안쪽 5·12, 모서리 12, 1줄 말줄임. 정각 = 바탕 #f59e0b·글 #1a1300, 미리 알림·다시 알림 = 바탕 #3b82f6·글 흰색. 글은 Android의 띠 글과 같은 것.</td></tr>
+<tr><td>③ 일정 시각</td><td>위 8. 38/800 흰색, 자간 −0.5, 1줄. 오전/오후는 작게(45%, 불투명 85%). 기기의 12/24시간 설정을 따름.</td></tr>
+<tr><td>④ 날짜</td><td>위 2. 12 #aaaabb, 1줄 말줄임.</td></tr>
+<tr><td>⑤ 일정 글</td><td>위 10. 16 흰색, 가운데, 줄 높이 1.15, 4줄까지 말줄임(큰 글자 1.3배 이상이거나 화면 높이 700 미만이면 2줄). 없으면 줄을 비우지 않고 당김.</td></tr>
+<tr><td>⑥ 끄기</td><td>원 지름 68 #3b82f6, 글 14/700 흰색(짧은 끄기 글, 2줄까지). 바깥 고리 둘: 8 두께 rgba(59,130,246,.22), 그 밖 8 두께 rgba(59,130,246,.09) — 고리까지 눌림(누르는 자리 지름 100). 일정 글 아래 18(고리 바깥에서 잰 값이 아니라 원에서 잰 값 34). 큰 글자 1.3배 이상이면 원 76·글 16.</td></tr>
+<tr><td>⑦ 5분 후 다시</td><td>끄기 고리 아래 22(원에서 38). 알약: 글 12 #b8c4ff, 안쪽 7·16, 모서리 16, 바탕 흰색 8%. 누르는 자리는 위아래로 넓혀 높이 44 이상.</td></tr>
+<tr><td>글자 크기 설정</td><td>①~⑤·⑦의 글은 앱의 글자 크기(작게 0.88 · 보통 1 · 크게 1.3 · 아주 크게 1.45)를 따른다. 시스템 글자 크기는 더하지 않는다(겹쳐 커지지 않게).</td></tr>
+<tr><td>넘칠 때</td><td>그래도 카드가 화면보다 길면 ⑤ 일정 글만 줄이고(1줄까지), 끄기·5분 후 다시는 늘 화면 안에 있어야 한다. 카드 위아래 여백 최소 16.</td></tr>
+<tr><td>아이패드·가로</td><td>같은 카드(폭 최대 400), 가운데.</td></tr>
+<tr><td>나타남</td><td>0.2초에 걸쳐 서서히 + 카드 96% → 100%. 사라질 때 0.15초.</td></tr>
+<tr><td>코드에 넣지 않는 것</td><td>파란 점선, 뒤에 그린 회색 칸.</td></tr></table>
+<h2>승낙 기록</h2><p>2026-12-12 사용자 "시안대로해" — 세이람 창이 전함(디자인 창이 직접 들은 것 아님). 이 값표대로 만든다.</p></html>

@@ -36,6 +36,7 @@ import {
   type ChipLayout,
   type WordRange,
 } from '../lib/wordRange';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 type AudioRoute = 'speaker' | 'earpiece';
 
@@ -519,6 +520,8 @@ export function ScheduleDetail({
   defaultRemind?: number[];
   openSheet?: DetailOpenSheet | null;
 }) {
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 훅이라 조건부 return보다 먼저
+  useCloseOnRinging(visible, onClose);
   const C = useTheme();
   const s = useMemo(() => makeStyles(C), [C]);
   const { t } = useT();

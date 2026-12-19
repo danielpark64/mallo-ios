@@ -16,6 +16,7 @@ import { localizeLeap, lunarShortText, showsLunarFor } from '../lib/calendarKit/
 import { getLang } from '../lib/i18n/lang';
 import type { ScheduleRecord } from '../lib/storage';
 import { shiftOn, type ShiftData } from '../lib/shiftImport';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 export function DaySheet({
   day,
@@ -39,6 +40,8 @@ export function DaySheet({
   onFixDate: (r: ScheduleRecord) => void;
   onAdd: (d: Date) => void;
 }) {
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 훅이라 조건부 return보다 먼저
+  useCloseOnRinging(!!day, onClose);
   const C = useTheme();
   const { t } = useT();
   const s = useMemo(() => makeStyles(C), [C]);

@@ -27,8 +27,11 @@ import {
   cancelAlarmKitKeys,
   cancelAllAlarmKit,
   isAlarmKitMode,
+  listAlarmKitOrNull,
   requestAlarmKitIfNeeded,
   scheduleAlarmKit,
+  snoozeAlarmKitAlerting,
+  stopAlarmKitAlerting,
 } from './alarmkit';
 import { baseOfRecordId, snoozePlan, snoozeStillDue } from './snoozeKeep';
 import { alarmOrder, expandForAlarms, repeatArmKey, type Repeat } from './repeat';
@@ -558,4 +561,30 @@ export async function resyncAlarmsIfAlarmKitChanged(records: Parameters<typeof r
   if (alarmKitEnv().auth === lastAlarmKitAuth) return false;
   await resyncAlarms(records);
   return true;
+}
+
+// ── iOS 26+ AlarmKit 울리는 중 앱을 열 때(1.2.9, 고친버그-공통 87 ②) ──────────────────────────────
+// 앱 안에서 울림을 끄는 통로. 훅(lib/useAlarmKitRinging.ts)은 이 함수들만 부른다(알람 진입점은 이 파일 하나).
+export { dismissPresentedForRinging, listAlarmKitOrNull, onAlarmKitUpdated, type AlarmKitListItem } from './alarmkit';
+
+/**
+ * 앱 안 [끄기] — AlarmKit 울림을 멈추고(AlarmManager.stop), 알림의 '알람 끄기'와 같게 그 알람 recordId의 남은 슬롯
+ * (JS 스누즈 슬롯·이미 뜬 알림, AlarmKit 원장 줄)을 cancelAlarmByRecordId로 정리한다.
+ * 반환: stop에 성공한 개수(요청보다 적으면 훅이 목록을 다시 읽는다 — cancelAlarmByRecordId의 cancel이 대신 멈췄을 수도 있다).
+ */
+export async function stopAlarmKitRinging(ids: string[], alarmRecordIds: string[]): Promise<number> {
+  const done = await stopAlarmKitAlerting(ids);
+  for (const rid of alarmRecordIds) await cancelAlarmByRecordId(rid).catch(() => {});
+  return done;
+}
+
+/**
+ * 앱 안 [5분 후 다시] — snooze는 AlarmKit 카운트다운(시스템 화면의 [5분 후 다시]와 같다 — 원장 그대로, 재동기화가 남긴다),
+ * stop은 결과를 표시했거나 지운 일정이라 다시 울리지 않고 끈다(lib/alarmKitRinging.splitAlarmKitSnooze).
+ * 반환: 처리에 성공한 개수 합.
+ */
+export async function snoozeAlarmKitRinging(split: { snooze: string[]; stop: string[]; stopRecordIds: string[] }): Promise<number> {
+  const a = await snoozeAlarmKitAlerting(split.snooze);
+  const b = split.stop.length ? await stopAlarmKitRinging(split.stop, split.stopRecordIds) : 0;
+  return a + b;
 }

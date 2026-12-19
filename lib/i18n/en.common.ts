@@ -27,6 +27,7 @@ export const EN_COMMON: Record<string, string> = {
   '5분 후 다시': 'Snooze 5 min',
   // 울림 카드(1.2.3, lib/ringCard.ts)
   '끄기': 'Stop',
+  '밀어서 끄기': 'Slide to stop', // 1.2.9 밀어서 끄기(교대알람 원문)
   '지금 · 일정 시간': 'Now · Event time',
   '다시 알림': 'Snoozed',
   '{label} 알림': '{label}',

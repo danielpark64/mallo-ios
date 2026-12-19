@@ -120,6 +120,11 @@ import { ClockIcon, RepeatIcon } from './components/TabIcons';
 import { showsLunarFor } from './lib/calendarKit/lunar';
 import { useAppUpdatePrompt } from './lib/useAppUpdatePrompt';
 import { UpdatePrompt } from './components/UpdatePrompt';
+import { AlarmKitRingCard } from './components/AlarmKitRingCard';
+import { useAlarmKitRinging } from './lib/useAlarmKitRinging';
+import { useRingCardGate } from './lib/useRingCardGate';
+import { useCloseOnRinging } from './lib/useCloseOnRinging';
+import { deviceUses24h, ringCardModel } from './lib/alarmKitRingCard';
 import { ScheduleEditor, type AppendResult, type EditorPrefill, type EditorResult, type ImportSeed } from './components/ScheduleEditor';
 
 
@@ -1193,6 +1198,8 @@ function AppInner() {
     await voice.cancel();
     setShowRecorder(false);
   };
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 녹음 창을 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 알람 우선이라 녹음은 취소
+  useCloseOnRinging(showRecorder, () => { cancelRecording().catch(() => {}); });
 
   const stopRecording = async () => {
     const res = await voice.stop();
@@ -1381,11 +1388,21 @@ function AppInner() {
   // 받은 링크: 확인 시트에 띄울 것 / 쓰거나 녹음하는 중이라 기다리는 것
   const [receiving, setReceiving] = useState<{ data: SharedSchedule; update: boolean } | null>(null);
   const [pendingReceive, setPendingReceive] = useState<SharedSchedule | null>(null);
+  // ── iOS 26+ AlarmKit 울림 카드(1.2.9, 고친버그-공통 87 ②) ──
+  // 울리는 중 앱을 열면 시스템 끄기 화면이 사라질 수 있어 앱 안에 [끄기]·[5분 후 다시]를 띄운다(시안 docs/mockup-1.2.9-ios-ring-card.html).
+  // 울림 상태는 lib/useAlarmKitRinging, 띄우기는 lib/useRingCardGate(열린 창을 닫고 맨 위에). Android는 네이티브 울림 화면이라 대상 아님
+  const akRing = useAlarmKitRinging(() => recordsRef.current);
+  const akGate = useRingCardGate(akRing.ringing != null);
+  const akModel = useMemo(
+    () => (akRing.ringing ? ringCardModel(akRing.ringing, records, Date.now(), lang, deviceUses24h()) : null),
+    [akRing.ringing, records, lang]
+  );
   // ── 새 버전 안내(1.2.3, 본부/규칙/업데이트-안내.md · lib/useAppUpdatePrompt.ts) ──
   // 뒤에서 스토어 판을 확인하고, 시작 안내(권한 창 → 마이크 안내 → 알람 화면 허용 안내)가 끝나고 다른 창이 하나도 없을 때만 띄운다.
-  // 울리는 중(Android 네이티브 울림)엔 띄우지 않는다 — 세이람은 JS 울림 화면이 없고, 울림 화면은 네이티브(AlarmRingActivity)·iOS 시스템이 맡는다.
+  // 울리는 중엔 띄우지 않는다 — Android 네이티브 울림(AlarmRingActivity)과 iOS AlarmKit 울림(위 akRing, 1.2.9 앱 안 울림 카드).
   const appUpdate = useAppUpdatePrompt({
     loaded: true,
+    ringing: akRing.ringing != null, // iOS AlarmKit이 울리는 중엔 띄우지 않는다(1.2.9)
     ready: startupAsksDone && !alarmAskOpen && !editorOpen && !showRecorder && !settingsOpen && daySheet == null
       && detailId == null && receiving == null && pendingReceive == null && voiceSend == null,
   });
@@ -1894,7 +1911,8 @@ function AppInner() {
       {/* ── 헤더 ── */}
       <View style={styles.header} onLayout={(e) => setHeaderW(Math.floor(e.nativeEvent.layout.width - 40))}>
         <View style={styles.headerLeft}>
-          <Text style={styles.appName} onLayout={(e) => setTitleW(Math.ceil(e.nativeEvent.layout.width))}>{t('세이람')}</Text>
+          {/* 앱 이름은 한 줄로 — 독일어 아주 크게에서 "SayRa / m"으로 꺾이던 것(1.2.9), 자리가 모자라면 글자를 줄인다 */}
+          <Text style={styles.appName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} onLayout={(e) => setTitleW(Math.ceil(e.nativeEvent.layout.width))}>{t('세이람')}</Text>
           {clockBelow && (
             <Text style={styles.clockUnderTitle} numberOfLines={1}>{formatTime(currentTime)}</Text>
           )}
@@ -2196,6 +2214,8 @@ function AppInner() {
     {appUpdate.visible && (
       <UpdatePrompt required={appUpdate.required} onUpdate={appUpdate.onUpdate} onLater={appUpdate.onLater} />
     )}
+    {/* iOS AlarmKit 울림 카드(1.2.9) — 가장 위. 다른 창은 akGate가 먼저 닫고, 안 뜨면 새로 마운트(key)해 다시 띄운다 */}
+    <AlarmKitRingCard key={akGate.key} visible={akGate.visible} model={akModel} onStop={akRing.stop} onSnooze={akRing.snooze} onShow={akGate.onShow} />
     </>
   );
 }

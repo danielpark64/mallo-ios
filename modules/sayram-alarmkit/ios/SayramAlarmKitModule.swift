@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Foundation
 import SwiftUI
+import UIKit
 #if canImport(AlarmKit)
 import AlarmKit
 import ActivityKit
@@ -130,6 +131,71 @@ public class SayramAlarmKitModule: Module {
       return 0
     }
 
+    // 1.2.9(12-12) 앱 안에서 AlarmKit 울림 끄기 — 울리는 중 앱을 열면 시스템 울림 화면이 사라져 끌 곳이 없을 수 있었다
+    // (고친버그-공통 87 ②, 교대알람 116a5a2·d9a142c에서 옮김). JS는 lib/notifications.ts → lib/alarmkit.ts로만 부른다.
+    // stopAlerting = AlarmManager.stop(날짜 예약이라 울림이 끝나면 예약도 끝난다),
+    // snoozeAlerting = AlarmManager.countdown(예약 때 준 postAlert 5분 뒤 다시 울림 — 시스템 화면의 [5분 후 다시]와 같다).
+    // 반환: 성공한 개수만. try?로 실패를 삼키지 않는다 — JS가 요청보다 적으면 목록을 다시 읽어 아직 울리는지 본다.
+    AsyncFunction("stopAlerting") { (ids: [String]) -> Int in
+      #if canImport(AlarmKit)
+      if #available(iOS 26.0, *) {
+        var n = 0
+        for k in ids {
+          guard let u = UUID(uuidString: k) else { NSLog("[AlarmKit] 끄기 실패 잘못된 id %@", k); continue }
+          do { try AlarmManager.shared.stop(id: u); n += 1 }
+          catch { NSLog("[AlarmKit] 끄기 실패 %@: %@", k, String(describing: error)) }
+        }
+        return n
+      }
+      #endif
+      return 0
+    }
+    AsyncFunction("snoozeAlerting") { (ids: [String]) -> Int in
+      #if canImport(AlarmKit)
+      if #available(iOS 26.0, *) {
+        var n = 0
+        for k in ids {
+          guard let u = UUID(uuidString: k) else { NSLog("[AlarmKit] 다시 울림 실패 잘못된 id %@", k); continue }
+          do { try AlarmManager.shared.countdown(id: u); n += 1 }
+          catch { NSLog("[AlarmKit] 다시 울림 실패 %@: %@", k, String(describing: error)) }
+        }
+        return n
+      }
+      #endif
+      return 0
+    }
+
+    // 1.2.9(12-12) 울림 카드를 띄우기 전에 떠 있는 네이티브 창(Alert·공유 창 등)을 애니메이션 없이 닫는다(교대알람 e245ebe).
+    // iOS는 떠 있는 창 위로 울림 카드(RN Modal)를 조용히 못 띄운다. RN 모달은 JS(lib/useCloseOnRinging)가 먼저 닫는다. 반환: 닫은 창이 있었는지.
+    AsyncFunction("dismissPresented") { () -> Bool in
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let win = scenes.flatMap { $0.windows }.first { $0.isKeyWindow } ?? scenes.first?.windows.first
+      guard let root = win?.rootViewController, root.presentedViewController != nil else { return false }
+      root.dismiss(animated: false)
+      return true
+    }.runOnQueue(.main)
+
+    // 앱이 앞에 있는 동안 AlarmKit 상태가 바뀌면(울림 시작·끝, 카운트다운) JS에 알린다 — 본문 없음, JS가 listScheduled로 다시 읽는다.
+    // JS가 구독할 때만 돈다(OnStartObserving) — 폴링·타이머 없음
+    Events("onAlarmsUpdated")
+    OnStartObserving {
+      #if canImport(AlarmKit)
+      if #available(iOS 26.0, *) {
+        self.updatesTask?.cancel()
+        self.updatesTask = Task { [weak self] in
+          for await _ in AlarmManager.shared.alarmUpdates {
+            if Task.isCancelled { break }
+            self?.sendEvent("onAlarmsUpdated", [:])
+          }
+        }
+      }
+      #endif
+    }
+    OnStopObserving {
+      self.updatesTask?.cancel()
+      self.updatesTask = nil
+    }
+
     AsyncFunction("listScheduled") { () -> [[String: Any]] in
       #if canImport(AlarmKit)
       if #available(iOS 26.0, *) {
@@ -139,13 +205,16 @@ public class SayramAlarmKitModule: Module {
           var when: Any = NSNull()
           if case .fixed(let d)? = a.schedule { when = d.timeIntervalSince1970 * 1000 }
           let e = ledger[a.id.uuidString] ?? [:]
-          return ["id": a.id.uuidString, "key": e["key"] ?? "", "recordId": e["recordId"] ?? "", "state": "\(a.state)", "when": when]
+          // snz: JS가 "5분 후 다시"로 건 슬롯(1.2.9 울림 카드의 '다시 알림' 띠)
+          return ["id": a.id.uuidString, "key": e["key"] ?? "", "recordId": e["recordId"] ?? "", "state": "\(a.state)", "when": when, "snz": e["snz"] == "1"]
         }
       }
       #endif
       return []
     }
   }
+
+  private var updatesTask: Task<Void, Never>?
 
   #if canImport(AlarmKit)
   @available(iOS 26.0, *)
@@ -208,6 +277,13 @@ public class SayramAlarmKitModule: Module {
     let config = AlarmManager.AlarmConfiguration<SayramAlarmMetadata>(
       countdownDuration: countdown, schedule: .fixed(fire), attributes: attributes, sound: .named(soundName))
 
+    // 1.2.9(12-12) 안전장치 — 같은 UUID가 지금 울리는 중·다시 울림 대기(예약됨이 아님)면 덮어쓰지 않는다(교대알람 116a5a2).
+    // 덮어쓰면 아래 cancel이 울림을 끊는다. 세이람은 UUID에 울릴 시각이 들어가고 지난 시각은 위에서 걸지 않아 보통 생기지 않지만 막아 둔다.
+    // true를 돌려준다 — false면 JS가 Expo 알림으로 한 번 더 건다(두 번 울림)
+    if let cur = ((try? AlarmManager.shared.alarms) ?? []).first(where: { $0.id == uuid }), cur.state != .scheduled {
+      NSLog("[AlarmKit] 울리는 중이라 덮어쓰지 않음 %@ %@", o.id, String(describing: cur.state))
+      return true
+    }
     // 같은 UUID가 이미 있으면 덮어쓴다(겹쳐 돈 재예약이 같은 슬롯을 두 번 걸지 않게)
     try? AlarmManager.shared.cancel(id: uuid)
     do {

@@ -30,7 +30,7 @@ object AlarmLabels {
 
     // ── 울림 카드(1.2.3) ──
     /** JS lib/ringCard.ts ringCardLabels()의 키와 같아야 한다 */
-    val RING_KEYS = listOf("now", "again", "pre", "pre10", "pre30", "pre60", "pre1440", "today", "tomorrow", "stopShort", "lang")
+    val RING_KEYS = listOf("now", "again", "pre", "pre10", "pre30", "pre60", "pre1440", "today", "tomorrow", "stopShort", "slide", "lang")
     private const val RING_PREFIX = "ring_"
 
     fun saveRing(context: Context, labels: Map<String, String>) {
@@ -43,6 +43,27 @@ object AlarmLabels {
         try { AlarmStore.prefs(context).getString(RING_PREFIX + key, null)?.takeIf { it.isNotBlank() } } catch (_: Exception) { null }
 
     fun stopShort(context: Context) = ring(context, "stopShort") ?: "끄기"
+    /** 1.2.9 밀어서 끄기 길 안 글자(고친버그 89) */
+    fun slide(context: Context) = ring(context, "slide") ?: slideFallback(context)
+
+    /**
+     * 업데이트 뒤 앱을 한 번도 열기 전에 울리면 slide 글자가 아직 없다(새 키) — 앱 언어(없으면 기기 언어)로 고른다.
+     * lib/i18n의 '밀어서 끄기' 번역과 같아야 한다.
+     */
+    private fun slideFallback(context: Context): String {
+        val tag = (lang(context) ?: java.util.Locale.getDefault().toLanguageTag()).lowercase()
+        return when {
+            tag.startsWith("ko") -> "밀어서 끄기"
+            tag.startsWith("ja") -> "スライドで停止"
+            tag.startsWith("zh") && (tag.contains("hant") || tag.contains("-tw") || tag.contains("-hk") || tag.contains("-mo")) -> "滑動以停止"
+            tag.startsWith("zh") -> "滑动以停止"
+            tag.startsWith("de") -> "Zum Stoppen schieben"
+            tag.startsWith("fr") -> "Glisser pour arrêter"
+            tag.startsWith("es") -> "Desliza para detener"
+            tag.startsWith("pt") -> "Deslize para parar"
+            else -> "Slide to stop"
+        }
+    }
     fun today(context: Context) = ring(context, "today") ?: "오늘"
     fun tomorrow(context: Context) = ring(context, "tomorrow") ?: "내일"
     /** 앱 언어 태그(ko·en·ja·zh-Hans …). 넘겨받지 못했으면 null → 기기 언어 */

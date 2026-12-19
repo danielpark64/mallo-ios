@@ -34,8 +34,33 @@ export function ringCardLabels(): Record<string, string> {
     today: t('오늘'),
     tomorrow: t('내일'),
     stopShort: t('끄기'),
+    // 1.2.9 고친버그 89: 울림 화면 [끄기]를 밀어서 끄기로 — 길 안 글자(교대알람 키 그대로)
+    slide: t('밀어서 끄기'),
     lang: getLang(),
   };
   for (const m of REMIND_OPTIONS) out[`pre${m}`] = ringBandLabel(m) as string;
   return out;
+}
+
+// ── 1.2.9(고친버그 89) 밀어서 끄기 — 교대알람 1.6.6 src/utils/ringCard.ts(8bee73b) 그대로 가져옴 ──
+// 사용자(교대알람) "잠긴 상태에서 화면 아무 데나 건드리니 꺼져, 밀어야 끄게" → 세이람 사용자 "응 밀어로 고쳐"(12-19).
+// 울림 카드의 [끄기]는 누르기 한 번이 아니라 손잡이를 끝까지 밀어야 끈다. 판정은 여기 한 곳 — iOS components/SlideToStop.tsx가
+// 쓰고, Android 네이티브 AlarmRingActivity(SlideToStopView)도 같은 숫자(0.8, 세로 쓸기 무시)를 쓴다 — 하나를 바꾸면 둘 다.
+export const SLIDE_STOP_RATIO = 0.8;
+
+/** 밀린 정도(0~1). travel = 손잡이가 움직일 수 있는 길이(px). */
+export function slideStopProgress(dx: number, travel: number): number {
+  if (!(travel > 0)) return 0;
+  return Math.max(0, Math.min(1, dx / travel));
+}
+
+/** 손을 뗐을 때 끌지 — 오른쪽으로 80% 이상, 그리고 세로로 쓴 것(|dy| > dx)이 아니어야 한다. 폭을 못 쟀으면(0) 끄지 않는다. */
+export function slideStopDone(dx: number, dy: number, travel: number): boolean {
+  if (!(travel > 0) || dx <= 0) return false;
+  if (Math.abs(dy) > dx) return false;
+  return slideStopProgress(dx, travel) >= SLIDE_STOP_RATIO;
+}
+
+export function slideStopLabel(): string {
+  return t('밀어서 끄기');
 }

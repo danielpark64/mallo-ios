@@ -17,6 +17,7 @@ import { buildShareLink, decodePayload, encodePayload, messengerText, smsText, w
 import { findPhoneByName, openMessenger, openSms, shareSheet } from '../lib/sendActions';
 import { deviceRegion, messengerButtonLabel, messengerForRegion, messengerNote, sendButtons, type Messenger } from '../lib/messenger';
 import type { ScheduleRecord } from '../lib/storage';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 export function SendSheet({
   visible,
@@ -33,6 +34,8 @@ export function SendSheet({
   savedNote?: boolean;
   onClose: () => void;
 }) {
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 훅이라 조건부 return보다 먼저
+  useCloseOnRinging(visible, onClose);
   const C = useTheme();
   const s = useMemo(() => makeStyles(C), [C]);
   const insets = useSafeAreaInsets();

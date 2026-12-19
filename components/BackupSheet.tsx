@@ -18,6 +18,7 @@ import {
 } from '../lib/backup';
 import type { ScheduleRecord } from '../lib/storage';
 import { getLang, useT } from '../lib/i18n';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** 백업 시각: "2026년 10월 12일 14:05" / en "Oct 12, 2026 14:05" */
@@ -41,6 +42,8 @@ export function BackupSheet({
   /** 복원으로 합쳐진 새 목록 */
   onRestored: (records: ScheduleRecord[]) => void;
 }) {
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 훅이라 조건부 return보다 먼저
+  useCloseOnRinging(visible, onClose);
   const C = useTheme();
   const s = useMemo(() => makeStyles(C), [C]);
   const { t } = useT();

@@ -28,6 +28,7 @@ import {
   thumbnailOf,
 } from '../lib/attachments';
 import { hasSameMemo, makeLinkAttachment, makeTextAttachment, readClipboard } from '../lib/clipImport';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 type Thumb = { uri: string | null; missing: boolean };
 
@@ -114,6 +115,9 @@ export function AttachmentSection({ recordId, attachments, onChange, onMakeSched
   const [thumbs, setThumbs] = useState<Record<string, Thumb>>({});
   const [viewer, setViewer] = useState<{ a: Attachment; uri: string | null } | null>(null);
   const [memo, setMemo] = useState<Attachment | null>(null);
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 훅이라 조건부 return보다 먼저
+  useCloseOnRinging(viewer != null, () => setViewer(null));
+  useCloseOnRinging(memo != null, () => setMemo(null));
 
   // 보이는 첨부의 미리보기만 만든다(새로 붙은 것만 추가로)
   const refsKey = attachments.map((a) => a.ref).join('\n');

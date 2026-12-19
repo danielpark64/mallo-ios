@@ -8,6 +8,7 @@ import { useTheme, type Palette } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import type { RecordFilter } from '../lib/filterRecords';
 import { ScrollPicker } from './ScrollPicker';
+import { useCloseOnRinging } from '../lib/useCloseOnRinging';
 
 const ANY = 0; // "전체"
 
@@ -25,6 +26,8 @@ export function FilterSheet({
   onApply: (v: Pick<RecordFilter, 'year' | 'month' | 'day'>) => void;
   onClose: () => void;
 }) {
+  // 1.2.9 AlarmKit 울림 카드가 뜰 때 닫는다(lib/ringingModals.ts — 열린 채면 iOS가 카드를 못 띄운다). 훅이라 조건부 return보다 먼저
+  useCloseOnRinging(visible, onClose);
   const C = useTheme();
   const s = useMemo(() => makeStyles(C), [C]);
   const insets = useSafeAreaInsets();
