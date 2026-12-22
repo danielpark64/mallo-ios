@@ -2,7 +2,11 @@
 
 작성: 2026-10-14 밤, **4장 갱신 2026-11-21 저녁**. 작업 브랜치는 `main`(커밋 `2bdaba4`까지 푸시됨).
 
-> **최신(2026-12-09 밤): 1.2.8 양쪽 제출 — 재제출 금지.** App Store 1.2.8(28) WAITING_FOR_REVIEW(TestFlight 28 포함), Play 1.2.8 vc15 프로덕션 검토 전송(AAB `~/Library/Developer/sayram-aab/sayram-1.2.8-vc15.aab`). 사용자 "올려 둘다"(12-09). 가지 fix/1.2.8 `eb14bdc`, main 미병합.
+> **최신(2026-12-22 밤): 1.2.9 양쪽 제출 — 재제출 금지. 이 판으로 1차 개발 완료(사용자 12-22 "마무리하고 1차 계발 완료", "현장에서 요청나오면 그때 수정하자").** App Store 1.2.9(29) WAITING_FOR_REVIEW, Play 1.2.9 vc16 프로덕션 검토 전송(AAB `~/Library/Developer/sayram-aab/sayram-1.2.9-vc16.aab`). 앱 코드 `4d12feb`(가지 `fix/1.2.9`, main 미병합 — 사용자 "아직"). 바뀐 것: iOS 울리는 중 앱을 열면 끄기 카드(고친버그 87), 밀어서 끄기 iOS·Android(89).
+> - **알고 올린 것:** Android TalkBack에서 사람이 손으로 두 번 탭해 끈 확인은 없음(가상 터치로는 꺼짐). 요청이 오면 본다 — `docs/checklist-1.2.9.md` 맨 아래.
+> - **다음에 고칠 일이 생기면:** 공용 `@susu/common` SlideToStop으로 바꾸기로 한 것(사용자 "추천대로해" 12-20)도 그때 같이.
+
+> **(2026-12-09 밤): 1.2.8 양쪽 제출 — 재제출 금지.** App Store 1.2.8(28) WAITING_FOR_REVIEW(TestFlight 28 포함), Play 1.2.8 vc15 프로덕션 검토 전송(AAB `~/Library/Developer/sayram-aab/sayram-1.2.8-vc15.aab`). 사용자 "올려 둘다"(12-09). 가지 fix/1.2.8 `eb14bdc`, main 미병합.
 
 > **(2026-12-09 저녁): 1.2.8 점검 끝·커밋·푸시(가지 `fix/1.2.8`), 올리기 전.** 1.2.8(iOS 28·Android vc15): 홍보 배너 9개 언어(말하는 사진첩 포함), 마이크 멈춤 안내, 녹음 줄 [취소](시안 승낙), iOS 다시 녹음 취소가 앞 녹음을 지우던 것 고침(녹음마다 새 파일), 남은 임시 녹음 정리, 편집기 머리줄 겹침(독일어 큰 글자) 안 A — 안 들어갈 때만 제목 둘째 줄(디자인 창 PASS), Android 워치 재알림 7003(무진동, 결정 A). jest 1054·tsc 통과. 노트 PIN 잠금 위 울림 화면·잠금 그대로 끄기 확인(12-09 18:59). 실제 워치 확인은 사용자 "워치 없이 가"로 생략. **다음:** 관리 창 재판정 → 사용자 "올려" → TestFlight(tf28)·ASC 1.2.8(v128)·Play vc15(출시 노트 `docs/release-1.2.8-notes.md`). 상세 `docs/checklist-1.2.8.md`.
 
